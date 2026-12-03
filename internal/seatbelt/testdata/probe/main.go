@@ -132,7 +132,7 @@ func run(op, arg string) error {
 		copy(sa.Addr[:], ip)
 		echo := []byte{8, 0, 0, 0, 0, 1, 0, 1}
 		sum := 0
-		for i := 0; i < len(echo); i += 2 {
+		for i := 0; i+1 < len(echo); i += 2 {
 			sum += int(echo[i])<<8 | int(echo[i+1])
 		}
 		sum = (sum >> 16) + (sum & 0xffff)
