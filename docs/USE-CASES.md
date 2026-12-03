@@ -1430,11 +1430,11 @@ the engine; [LIMITATIONS](../LIMITATIONS.md#kubernetes) what differs.
 
 ```mermaid
 flowchart LR
-  B["docker build: site:1"] -->|"kind load docker-image"| CLUSTER
   subgraph CLUSTER["kind cluster dev"]
     CP["dev-control-plane: API server"]
     W["dev-worker: NodePort 30080"] --> PODS["Deployment site: 2 pods"]
   end
+  B["docker build: site:1"] -->|"kind load docker-image"| CLUSTER
   C1["curl 127.0.0.1:30080"] -->|"extraPortMappings"| W
   C2["kubectl port-forward 8080:80"] --> CP
   CP --> PODS
