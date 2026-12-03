@@ -1,9 +1,8 @@
 # History
 
-What the project built, in the order it was built, and what the bugs along
-the way taught. [`PLAN.md`](../PLAN.md) keeps what remains;
-[`DESIGN.md`](DESIGN.md) describes the design as it stands. Figures are
-measurements of their day, not current ones.
+What the project built, in order, and what the bugs along the way taught.
+[PLAN](../PLAN.md) has the status; [DESIGN](DESIGN.md) describes the
+design as it stands. Figures are measurements of their day.
 
 ## The first milestone
 
@@ -11,35 +10,34 @@ Two independent Compose stacks (`postgres` + `redis` + a small app each)
 run concurrently on a macOS CI runner, serve queries on different assigned
 ports, cannot reach each other's ports or paths, and `down` on one leaves
 the other working and frees its ports. Later pull requests widened the
-Docker API, Compose and Testcontainers surface, each with its tests on the
-macOS runner.
+Docker API, Compose and Testcontainers surface, each tested on the macOS
+runner.
 
 ## Kubernetes in Docker (KinD)
 
-`kind create cluster` against fwsd: kind starts each node as a privileged
-container from a node image, and the node runs a control plane and a
-kubelet whose pods are containers. The official `kindest/node` image is
+kind starts each node as a privileged container from a node image, whose
+kubelet runs pods as containers. The official `kindest/node` image is
 Linux, so the project built the same contract from macOS parts:
 
-1. **Nested engines and `fws/dind`** (#48): a privileged container gets an
+1. **Nested engines and `fws/dind`** ([#48](https://github.com/e6qu/fun-with-sandboxes/pull/48)): a privileged container gets an
    engine of its own, whose containers run in sandboxes the outer engine
    applies.
-2. **Podman's API** (#48): kind's `podman` provider and `podman-compose`
+2. **Podman's API** ([#48](https://github.com/e6qu/fun-with-sandboxes/pull/48)): kind's `podman` provider and `podman-compose`
    drive fwsd as its `docker` provider does.
-3. **A control plane for darwin** (#50): `etcd`, `kube-apiserver`,
+3. **A control plane for darwin** ([#50](https://github.com/e6qu/fun-with-sandboxes/pull/50)): `etcd`, `kube-apiserver`,
    `kube-controller-manager`, `kube-scheduler`, `kubectl` and `kubeadm`,
    built with Nix from upstream's sources (`images/kubernetes`).
-4. **A kubelet for macOS** (#50): upstream's kubelet with the darwin parts
+4. **A kubelet for macOS** ([#50](https://github.com/e6qu/fun-with-sandboxes/pull/50)): upstream's kubelet with the darwin parts
    its tree lacks (`images/kubernetes/kubelet-darwin.patch`): machine and
    node statistics from macOS's kernel, a container manager without
    cgroups, and the static pod watcher on kqueue. fwsd serves CRI
    (`internal/cri`); pod sandboxes are `fws/pause` containers.
-5. **Cluster networking and Services** (#53): pod addresses from the
+5. **Cluster networking and Services** ([#53](https://github.com/e6qu/fun-with-sandboxes/pull/53)): pod addresses from the
    engine's IPAM, `fws-kube-proxy` mapping Services onto the engine,
-   cluster names answered by the container library's resolver (no CoreDNS
-   needed), and nested engines that share a network handing one another
+   cluster names answered by the container library's resolver (no
+   CoreDNS), and nested engines on a shared network handing one another
    their pods.
-6. **`fws/kind-node`** (#54): the node image kind expects, with kubeadm's
+6. **`fws/kind-node`** ([#54](https://github.com/e6qu/fun-with-sandboxes/pull/54)): the node image kind expects, with kubeadm's
    phases run in place of systemd units, so `kind create cluster --image
    fws/kind-node` brings up single- and multi-node clusters.
 7. **Tests**: `TestKindCluster` creates a two-node cluster, loads images,
@@ -47,19 +45,17 @@ Linux, so the project built the same contract from macOS parts:
    deletes the cluster; `TestK3sModule` runs Testcontainers' k3s module on
    `fws/k3s`, built from `fws/kind-node`'s parts.
 
-Bringing up the kubelet took, in order: quoting an
-`--eviction-hard=memory.available<10Mi` the test's shell read as a
-redirection; darwin implementations of Kubernetes' `hostutil`,
-`mount-utils` and `subpath` packages (one mount namespace, so every mount is
-in effect `rshared`; `getfsstat` for the mount table; a memory-backed
-`emptyDir` is a directory on disk); `/etc/resolv.conf` written as Docker
-writes it; and a CRI stream listener that opens on first use.
+Bringing up the kubelet took darwin implementations of Kubernetes'
+`hostutil`, `mount-utils` and `subpath` packages (one mount namespace, so
+every mount is in effect `rshared`; `getfsstat` for the mount table; a
+memory-backed `emptyDir` is a directory on disk), `/etc/resolv.conf`
+written as Docker writes it, and a CRI stream listener that opens on first
+use.
 
-## Light, steady, general (#58–#66)
+## Light, steady, general ([#58](https://github.com/e6qu/fun-with-sandboxes/pull/58)–[#66](https://github.com/e6qu/fun-with-sandboxes/pull/66))
 
 The aim: containers lighter than a VM's, whose limits keep the machine
-standing, with more of what Docker users write working, at no root, no VM
-and no more than microseconds per call.
+standing, with more of what Docker users write working.
 
 - **A faster test loop.** A round took about three hours. `images` now
   waits for the unit tests; the end-to-end suite runs in shards balanced by
@@ -73,84 +69,83 @@ and no more than microseconds per call.
   the heaviest container under memory pressure or low disk.
 - **Scale without cliffs**: event-driven process tracking, so an idle
   container costs nothing; clones and deletions outside the engine's lock.
-  Port blocks that grow with a stack were not pursued: a profile cannot
-  change once applied, so a running container could not reach a block
-  added later.
+  Port blocks that grow with a stack were dropped: a profile cannot change
+  once applied, so a running container could not reach a block added
+  later.
 - **Set aside**: mapping Linux package installs (`apt-get install`) to Nix,
-  and a converter of Linux images. Dockerfiles stay in scope as far as
-  macOS can run their steps, built `FROM` fws's base images (`PLAN.md`).
+  and a converter of Linux images ([PLAN](../PLAN.md#non-goals)).
 
-## Dev containers, GUI apps, DNS and IPv6 clusters (#67–#78)
+## Dev containers, GUI apps, DNS and IPv6 clusters ([#67](https://github.com/e6qu/fun-with-sandboxes/pull/67)–[#78](https://github.com/e6qu/fun-with-sandboxes/pull/78))
 
-- **Dev containers and GUI apps** (#67, #68, #77): the Dev Containers CLI,
+- **Dev containers and GUI apps** ([#67](https://github.com/e6qu/fun-with-sandboxes/pull/67), [#68](https://github.com/e6qu/fun-with-sandboxes/pull/68), [#77](https://github.com/e6qu/fun-with-sandboxes/pull/77)): the Dev Containers CLI,
   VS Code's server and VS Code itself run in containers, and
   `--security-opt seatbelt=gui` grants the login session's services.
   Programs signed with the hardened runtime are re-signed ad hoc so the
   container library loads into them. The engine writes `/etc/os-release`
   with `ID=darwin`, so VS Code downloads its macOS server, a zip piped to
   `tar -xz` that only libarchive's tar unpacks.
-- **Memory limits in the kernel** (#71): CI's jetsam experiment showed that
+- **Memory limits in the kernel** ([#71](https://github.com/e6qu/fun-with-sandboxes/pull/71)): CI's jetsam experiment showed that
   an unprivileged parent can set a child's fatal footprint limit with
   `posix_spawnattr_setjetsam_ext`, that it survives no fork or exec, and
   that no process can read or change it afterwards. Hence the limit set on
   every program a container starts, and no raising it by `docker update`.
-- **What the library costs a start** (#72): `BenchmarkStartCost`, run in
+- **What the library costs a start** ([#72](https://github.com/e6qu/fun-with-sandboxes/pull/72)): `BenchmarkStartCost`, run in
   interleaved rounds since a runner's speed drifts more than the parts
   differ, put any inserted library at about 3.5 ms and `fwsroot`'s
   interposing at about 4 ms more, spread evenly over its functions, so no
   few are worth cutting.
-- **DNS** (#72–#74): queries a program sends itself go to the router;
+- **DNS** ([#72](https://github.com/e6qu/fun-with-sandboxes/pull/72)–[#74](https://github.com/e6qu/fun-with-sandboxes/pull/74)): queries a program sends itself go to the router;
   Network.framework's private dnssd client is answered by the library,
   since a container reaches no mDNSResponder.
-- **IPv6 clusters and kind's registry mirrors** (#75, #76).
-- **No second sandbox** (#78): on macOS 15 and 26 a process under any
+- **IPv6 clusters and kind's registry mirrors** ([#75](https://github.com/e6qu/fun-with-sandboxes/pull/75), [#76](https://github.com/e6qu/fun-with-sandboxes/pull/76)).
+- **No second sandbox** ([#78](https://github.com/e6qu/fun-with-sandboxes/pull/78)): on macOS 15 and 26 a process under any
   Seatbelt profile, even `(allow default)`, is refused another, so Chromium
   keeps `--no-sandbox` (`TestSecondSandboxRefused`).
 
-## The end of the roadmap and enforced isolation (#79–#85)
+## The end of the roadmap and enforced isolation ([#79](https://github.com/e6qu/fun-with-sandboxes/pull/79)–[#85](https://github.com/e6qu/fun-with-sandboxes/pull/85))
 
-- **Presentation** (#79): the library presents `PATH` and `HOME` as the
+- **Presentation** ([#79](https://github.com/e6qu/fun-with-sandboxes/pull/79)): the library presents `PATH` and `HOME` as the
   container's own, and `docker top` a command's paths. The roadmap was
   given an end, and version updates made upkeep.
-- **The last gaps** (#80): the kubelet's pod limits, a stack's own DNS
+- **The last gaps** ([#80](https://github.com/e6qu/fun-with-sandboxes/pull/80)): the kubelet's pod limits, a stack's own DNS
   server, Podman's `kube play`.
-- **Upkeep** (#81–#83): Kubernetes 1.37.2, etcd 3.7.4, kind 0.33.0 and the
+- **Upkeep** ([#81](https://github.com/e6qu/fun-with-sandboxes/pull/81)–[#83](https://github.com/e6qu/fun-with-sandboxes/pull/83)): Kubernetes 1.37.2, etcd 3.7.4, kind 0.33.0 and the
   catalog at its newest releases, closer to upstream's defaults.
-- **Enforced isolation** (#84): Seatbelt allow-lists a container's reads,
+- **Enforced isolation** ([#84](https://github.com/e6qu/fun-with-sandboxes/pull/84)): Seatbelt allow-lists a container's reads,
   as chroot would, instead of denying a list of host roots. A container
   connects over TCP only to its own ports, its router and the egress
   proxy, and the router carries a connection to another member only when
   the two share a network, so network membership is enforced rather than
   presented. The process table's listings are denied; the shim answers the
   library with the container's own processes.
-- **Limits macOS can enforce** (#85): cpusets, a root size quota on a
+- **Limits macOS can enforce** ([#85](https://github.com/e6qu/fun-with-sandboxes/pull/85)): cpusets, a root size quota on a
   sparse disk image (hdiutil's `b` suffix is a 512-byte sector, which first
   made every quota 512 times its size), and bandwidth. A deadlock, Inspect
   taking a container's lock before the engine's, against Create's order,
   hung kind's clusters on `main`; a test now holds every function to the
   engine's lock first.
 
-## Networks, images, two reviews and the docs (#86–#89)
+## Networks, images, two reviews and the docs ([#86](https://github.com/e6qu/fun-with-sandboxes/pull/86)–[#90](https://github.com/e6qu/fun-with-sandboxes/pull/90))
 
-- **#86**: egress and ingress allow lists; bridge options that hold, and
+- **[#86](https://github.com/e6qu/fun-with-sandboxes/pull/86)**: egress and ingress allow lists; bridge options that hold, and
   refusal of those that do not; the container's own routes in the routing
   sysctl; Python, Node.js and Lambda images; `fws catalog`. A review of the
   whole codebase found security holes (a layer's hard link to its own
   symlink linked a host file into the root, since macOS `link(2)` follows
   a symlink source; whiteouts of `.` and `..`; clients without proxy
   credentials skipping allow lists), a nested-network deadlock, races of
-  `docker update` with starts, and leaks. CI gained `scripts/lint.sh` and
-  the C library's stricter warnings and clang's analyzer.
-- **#87**: unparam, unconvert, deadcode and gosec joined the lint. gosec
+  `docker update` with starts, and leaks. CI gained `scripts/lint.sh`, and
+  stricter warnings and clang's analyzer for the C library.
+- **[#87](https://github.com/e6qu/fun-with-sandboxes/pull/87)**: unparam, unconvert, deadcode and gosec joined the lint. gosec
   gates on a subset of its rules: its unchecked error (G104), integer
   conversion (G115), decompression (G110) and walk (G122) findings were
   read one by one and the two real conversions fixed; the rules left out
   flag what the engine exists to do, running and opening what containers
-  ask for. nilaway was tried and fixed what it found, but its remaining
+  ask for. nilaway was tried and what it found fixed, but its remaining
   reports are correlations it cannot follow, with no per-line suppression
   to gate on. Fixed besides: a `COPY` wildcard followed a context link to
   the host, and a git build context's ref could be a `git fetch` option.
-  Testcontainers from Go, Java, Python, Node, Bun and Rust came under test,
+  Testcontainers for Go, Java, Python, Node, Bun and Rust came under test,
   with these changes:
   - A mount's unowned files are the looking user's, not root's, so a
     non-root dev container user's Git accepts its workspace.
@@ -171,7 +166,7 @@ and no more than microseconds per call.
     engine socket and syslog's stay the host's.
   - Firefox starts AppKit even headless, which aborts without the window
     server and Launch Services, so it runs under `seatbelt=gui`.
-- **#88**: usage and image-authoring guides, each image's reference, and
+- **[#88](https://github.com/e6qu/fun-with-sandboxes/pull/88)**: usage and image-authoring guides, each image's reference, and
   the docs restructured so each fact lives in one place. Images honour or
   refuse what they are given: nginx substitutes only variables that are
   set and passes its arguments on, as rabbitmq-server does; fws/k3s refuses
@@ -179,10 +174,12 @@ and no more than microseconds per call.
   `fws-mkimage` relocates and verifies every Mach-O file it adds and gives
   accounts their homes. Slow image unpacks and BuildKit commits say where
   their time goes.
-- **#89**: faster loads, with uncached layers unpacking on twice as many
+- **[#89](https://github.com/e6qu/fun-with-sandboxes/pull/89)**: faster loads, with uncached layers unpacking on twice as many
   workers as there are CPUs; a test that a container without `TZ` or an
   `/etc/localtime` of its own keeps UTC (`TestNoTimeZoneIsUTC`); the
-  architecture map ([ARCHITECTURE](ARCHITECTURE.md)) and USAGE's use cases.
+  architecture map ([ARCHITECTURE](ARCHITECTURE.md)) and worked use cases,
+  since moved to [USE-CASES](USE-CASES.md).
+- **[#90](https://github.com/e6qu/fun-with-sandboxes/pull/90)**: the docs' instructions checked against the code and fixed.
 
 ## Investigations
 
@@ -196,14 +193,17 @@ process is spawned with responsibility disclaimed, so macOS holds it
 responsible for everything started under it, and the shim follows those
 processes.
 
-**ClickHouse's exit code 134.** ClickHouse listens on `::` and then
-`0.0.0.0` at one port, which the library binds to one socket file; the
-library now refuses the second bind with `EADDRINUSE`, as Linux does.
-Darwin fails `getpeername` and `setsockopt` with `EINVAL` on a socket shut
-down both ways, where Linux succeeds, so the library sets
-`SONPX_SETOPTSHUT` on every listener. And `pthread_setname_np` names a
-thread through `proc_info` of `getpid()`, which the library made 1, the
-kernel's launchd; `getpid` returns the host pid in that call.
+**ClickHouse's exit code 134.** Three darwin differences:
+
+- ClickHouse listens on `::` and then `0.0.0.0` at one port, which the
+  library binds to one socket file; it now refuses the second bind with
+  `EADDRINUSE`, as Linux does.
+- Darwin fails `getpeername` and `setsockopt` with `EINVAL` on a socket
+  shut down both ways, where Linux succeeds, so the library sets
+  `SONPX_SETOPTSHUT` on every listener.
+- `pthread_setname_np` names a thread through `proc_info` of `getpid()`,
+  which the library made 1, the kernel's launchd; `getpid` returns the
+  host pid in that call.
 
 **Create raced Testcontainers' reaper.** Cloning a large root under the
 engine's lock took 10 s, long enough for the previous subtest's reaper to

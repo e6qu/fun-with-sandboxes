@@ -1,12 +1,11 @@
 # Seatbelt
 
 Seatbelt is the macOS sandbox (`Sandbox.kext`, `libsandbox`,
-`sandbox-exec`), which App Sandbox, Safari and most system daemons run
-inside. (GhostPack's *Seatbelt* is an unrelated Windows tool.) fws
-confines containers with it because it is the one confinement macOS gives
-an unprivileged process. This page covers what Seatbelt does, how to write
-and test a profile by hand, and how fws renders and applies one for every
-container.
+`sandbox-exec`) that App Sandbox, Safari and most system daemons run
+inside; GhostPack's *Seatbelt* is an unrelated Windows tool. It is the one
+confinement macOS gives an unprivileged process, so fws confines every
+container with it. This page covers what Seatbelt does, how to write and
+test a profile by hand, and the profile fws renders for each container.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/info/rfc2119).
 
@@ -65,9 +64,9 @@ line followed by rules:
 - **Operations** are named, and a trailing `*` names a family:
   - `file-read*` covers `file-read-data` and `file-read-metadata`;
   - `file-write*` covers create, unlink, xattr and the rest.
-  - Others in this page: `network-bind`, `network-outbound`, `mach-lookup`,
-    `mach-register`, `ipc-posix-shm*`, `iokit-open-user-client`,
-    `process-exec`, `signal`.
+  - others fws's profile uses: `process-exec*`, `network-bind`,
+    `network-outbound`, `mach-lookup`, `mach-register`, `ipc-posix-shm*`,
+    `ipc-sysv*`, `iokit-open`, `signal`, `process-info*`, `sysctl-read`.
 - **Filters** narrow a rule:
   - `(literal "/path")` matches one path, and `(subpath "/dir")` a directory
     and everything in it.
