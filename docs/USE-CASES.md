@@ -1211,8 +1211,8 @@ then against a service of a Compose project. The image's own
 ([Playwright](USAGE.md#playwright)).
 
 - **Needs:** `fws_get playwright:1.65`.
-- **Tests:** `TestPlaywrightTest`; `TestDevcontainerPlaywright` runs the
-  specs in a dev container, `{"image": "fws/playwright:1.65"}`.
+- **Tests:** `TestPlaywrightTest`; `TestDevcontainerPlaywright` runs
+  Playwright in a dev container, `{"image": "fws/playwright:1.65"}`.
 
 `playwright.config.ts`:
 
@@ -1947,7 +1947,10 @@ http.server.HTTPServer(("0.0.0.0", 8000), H).serve_forever()'
 ```bash
 docker run --rm --network app-net --label kubernetes.io/ingress-bandwidth=8M fws/python:3.14 python3 -c 'import os, time, urllib.request
 os.environ.pop("http_proxy", None); os.environ.pop("HTTP_PROXY", None)
-t = time.time(); n = len(urllib.request.urlopen("http://blob:8000").read()); print(n, "bytes in", round(time.time() - t, 1), "s")'
+for _ in range(50):
+    try: r = urllib.request.urlopen("http://blob:8000"); break
+    except OSError: time.sleep(0.2)
+t = time.time(); n = len(r.read()); print(n, "bytes in", round(time.time() - t, 1), "s")'
 ```
 
 ```
