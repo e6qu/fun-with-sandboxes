@@ -12,7 +12,7 @@ import (
 // one that allows everything, is refused a second one, through sandbox_init
 // and through sandbox_compile_string and sandbox_apply alike, as Chromium's
 // helpers enter theirs. So no program in a container keeps a sandbox of its
-// own, and Chromium-based applications take --no-sandbox (README). An
+// own, and Chromium-based applications take --no-sandbox (LIMITATIONS). An
 // unsandboxed process enters the same profiles, and they hold.
 func TestSecondSandboxRefused(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())

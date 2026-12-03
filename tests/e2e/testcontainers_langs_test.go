@@ -19,7 +19,7 @@ import (
 // overridden, queries both, and removes what it started. Each reads
 // DOCKER_HOST, which TestMain sets to the engine's socket. Their reapers
 // run from testcontainers/ryuk at the version each pins, which the
-// catalog's fws/ryuk:0.14.0 is tagged as (README, Testcontainers).
+// catalog's fws/ryuk:0.14.0 is tagged as (USAGE, Testcontainers).
 
 // langTools looks up the programs a test runs, and fails the test when
 // the machine lacks one: no test skips a missing tool (CONTRIBUTING).

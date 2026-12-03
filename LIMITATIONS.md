@@ -16,8 +16,10 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## Isolation
 
-What a container can reach; [SEATBELT](docs/SEATBELT.md#how-fws-uses-it)
-shows the profile that enforces it:
+What a container can reach. [SEATBELT](docs/SEATBELT.md#how-fws-uses-it)
+shows the profile that enforces it, and
+[DESIGN](docs/DESIGN.md#accepted-exceptions) why the system tree and
+shells stay readable:
 
 | | Allowed | Denied |
 |---|---|---|
@@ -32,14 +34,10 @@ shows the profile that enforces it:
   engine's user; Seatbelt keeps stacks apart and the host's data out of
   reach, against mistakes rather than attackers
   ([DESIGN](docs/DESIGN.md#what-it-is-not)).
-- **The macOS system tree is readable** (`/System`, `/usr/lib`,
-  `/usr/share`), and the host's shells (`/bin/sh`, `bash`, `zsh`, `dash`,
-  `/usr/bin/env`) are executable: binaries cannot run without them
-  ([DESIGN](docs/DESIGN.md#accepted-exceptions)).
-  - `--security-opt seatbelt=gui` grants the user's session (window
-    server, pasteboard, fonts, GPU, audio); such a container reads the
-    whole host but user data, other software's trees and the engine's
-    state.
+- **`--security-opt seatbelt=gui` grants the user's session** (window
+  server, pasteboard, fonts, GPU, audio) for graphical applications. Such
+  a container reads the whole host but user data, other software's trees
+  and the engine's state.
 - **A container's view is presented by the container library, not the
   kernel.** It presents the root at `/`, the user, groups, hostname,
   domain name, `PATH` and `HOME`, so `--user`, `USER`, `exec -u`,
@@ -218,7 +216,7 @@ shows the profile that enforces it:
 
 The container's supervisor, `fws-shim`, enforces limits every 100 ms,
 with the spawn helper and the kernel's per-process limits, not a cgroup
-([DESIGN](docs/DESIGN.md#3a-isolation-and-limits-without-cgroups)).
+([DESIGN](docs/DESIGN.md#supervising-a-container)).
 [Refused and no-op options](#refused-and-no-op-options) lists the
 resource options fws refuses.
 
@@ -226,9 +224,8 @@ resource options fws refuses.
   (jetsam's fatal limit) and their sum in the shim; past either, the
   process, or the largest, is killed and the container reports
   `OOMKilled`. An allocation never fails first. A process forked without
-  an exec is held by the sum alone. `--memory-swap` MUST equal the limit
-  (or be -1). A running container's limit can be lowered, not raised: the
-  kernel lets no process raise its own.
+  an exec is held by the sum alone. A running container's limit can be
+  lowered, not raised: the kernel lets no process raise its own.
 - **`--cpus` and `--cpu-quota`** stop processes with `SIGSTOP` over quota,
   so a parent sees its children stop and continue. `--cpu-shares` sets
   the nice value, which only root lowers.
@@ -294,8 +291,9 @@ resource options fws refuses.
 
 ## Refused and no-op options
 
-The engine refuses what it cannot enforce, with HTTP 501 and an error that
-names the option and the reason, usually `… is not supported: <reason>`:
+The engine refuses what it cannot enforce, with an error that names the
+option and the reason, mostly HTTP 501 `… is not supported: <reason>`.
+Refused network options are under [Networking](#networking).
 
 | Refused | Why |
 |---|---|
@@ -319,7 +317,6 @@ names the option and the reason, usually `… is not supported: <reason>`:
 | Windows-only options (`--cpu-count`, `--cpu-percent`, `--io-maxiops`, `--io-maxbandwidth`, `--isolation`) | |
 | publishing SCTP | only TCP and UDP ports can be published |
 | `--mac-address` | a container has no interface of its own |
-| raising a running container's `--memory`, changing its `--cpuset-cpus` | the kernel fixes both at the process's start |
 
 These are accepted and change nothing, as each asks for no more
 confinement than a container has:
@@ -331,7 +328,6 @@ confinement than a container has:
 | `--cgroupns` | macOS has no cgroups |
 | `--sysctl net.ipv6.conf.{all,default}.disable_ipv6=0`; in a privileged container IPv4 and IPv6 forwarding | IPv6 and forwarding are on |
 | bind propagation options | propagation is always `rslave` |
-| `--cpuset-mems 0` | the Mac has one memory node |
 
 ## Images and builds
 
@@ -442,4 +438,4 @@ confinement than a container has:
   what a file made. Checkpoints and quadlets are not served.
 - **Not served:** swarm, services, nodes, secrets, configs and plugins.
   The engine serves what Docker Compose, the Docker CLI and Testcontainers
-  use ([DESIGN](docs/DESIGN.md#8-docker-engine-api-surface)).
+  use ([DESIGN](docs/DESIGN.md#docker-engine-api-surface)).

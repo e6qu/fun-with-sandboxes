@@ -572,7 +572,7 @@ sequenceDiagram
   else
     X->>D: resolve example.com once
     alt an address is the host's, loopback, link-local, multicast or unspecified, or an allow list refuses it
-      X-->>P: "403 Forbidden, or SOCKS5 'connection not allowed by ruleset'"
+      X-->>P: 403 Forbidden, or SOCKS5 connection not allowed by ruleset
     else
       X->>N: dial the checked address
       X-->>P: 200 Connection established

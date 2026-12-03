@@ -225,12 +225,12 @@ the container owns. In the order rendered:
 |---|---|
 | Baseline | `(deny default)` on Apple's `system.sb`; then forks, pseudo-terminals, `file-ioctl`, IPC, inbound network, sysctl reads but the process table's listings (`ProcListings`, unless `--pid host`), and socket creation but kernel control and link-layer sockets (domains 32 and 27) |
 | File writes | the root (unless read-only), writable volumes, the port directory, files the engine names (such as the shared-memory ledger), and `/dev/null`, `/dev/tty`, `/dev/ptmx`, `/dev/fd/*`, `/dev/ttys*` and a few more devices |
-| File reads | as under chroot: the root, volumes and port directory; the container library, helper and the files the engine names (the stack's network file, limit files); the system tree (`SystemReadPaths`); the host files a root would hold (`HostReadPaths`: the shells, `/private/var/select`, the time zone, `/private/etc/ssl`, `services`, `protocols`). Only the container library can be mapped executable from outside the system tree |
+| File reads | as under chroot: the root, volumes and port directory; the container library, helper and the files the engine names (the stack's network file, limit files); the system tree (`SystemReadPaths`); the host files a root would hold (`HostReadPaths`: the shells, `/private/var/select`, the time zone, `/private/etc/ssl`, `services`, `protocols`). Of files outside the root and the system tree, only the container library can be mapped executable |
 | Execution | the root's programs, those of volumes not mounted `noexec`, the shells `popen()` and `system()` hard-code and `/usr/bin/env` (`SystemShells`), and the helper binary `fws-shim`, which runs the exec anchor and `fws-memexec` |
 | Network | binding Unix sockets in the root, writable volumes and port directory, and the loopback host ports behind the container's ports; reaching Unix sockets there and in any volume, the shim's process socket, a nested engine's API and syslog's; connecting to its own ports, its router's and, given internet access, its egress proxy's; UDP datagrams to its stack's block, where routers' relays and flow ports lie |
-| Mach services | looking up a fixed list of Apple services (`MachServices`: directory lookups, notifications, logging, trust evaluation, FSEvents); registering and looking up its own under its IPC prefix |
+| Mach services | looking up a fixed list of Apple services (`MachServices`: directory lookups, notifications, logging, trust evaluation, FSEvents); registering and looking up its own under its IPC prefix, unless `--ipc host` or `none` |
 | The user's session | with `--security-opt seatbelt=gui` only: the window server, pasteboard, Launch Services, fonts, input methods, preferences, audio and GPU services (`GUIMachServices`); the IOKit user clients of surfaces, the GPU, displays and audio (`GUIIOKitClasses`); IOKit properties and preference reads; fonts, colour profiles and keyboard layouts under `/Library` (`GUIReadPaths`); and reads of the whole host but `DeniedReadRoots` and the engine's state. The keychain's services stay denied |
-| IPC | POSIX shared memory and semaphores under the IPC prefix; System V IPC, whose keys the container library keeps apart. `--ipc none` denies both and Mach registration; `--ipc host` leaves POSIX names open |
+| IPC | POSIX shared memory and semaphores under the IPC prefix; System V IPC, whose keys the container library keeps apart. `--ipc none` denies both; `--ipc host` leaves POSIX names open |
 | Signals and process information | processes and task name ports in the same sandbox; every process with `--pid host` |
 | Read-only and masked paths | last, so no allowance above reaches them: writes denied under read-only paths, reads and writes under masked ones |
 
@@ -282,9 +282,9 @@ The engine applies the profile without `sandbox-exec`; [DESIGN, starting a
 process](DESIGN.md#starting-a-process) has the mechanism. What matters
 for Seatbelt:
 
-- **The spawn helper enters the sandbox.** `fws-shim` starts the main
-  process, and both builders each build step, through the C spawn helper
-  (`internal/pathmap/src/spawn.c`). It applies the profile's bytecode,
+- **The spawn helper enters the sandbox.** The C spawn helper
+  (`internal/pathmap/src/spawn.c`) starts each container's main process,
+  for `fws-shim`, and each build step, for both builders. It applies the profile's bytecode,
   compiled once with `sandbox_compile_string` and kept as `profile.bin`,
   with `sandbox_apply`, or the text with `sandbox_init` where macOS
   refuses the bytecode, then executes the container's program.
@@ -309,9 +309,9 @@ it sees ([ARCHITECTURE](ARCHITECTURE.md#security-boundaries)).
 
 ### Reading a container's profile
 
-The engine writes each run's profile into the container's state directory,
-`profile.sb` for the main process, with its compiled bytecode beside it as
-`profile.bin`:
+Each run's profile is in the container's state directory as
+`profile.sb`, with its compiled bytecode beside it as `profile.bin`. It
+confines the container's execs and health checks too:
 
 ```bash
 id=$(docker inspect -f '{{.Id}}' my-container | cut -c1-12)
@@ -320,9 +320,6 @@ id=$(docker inspect -f '{{.Id}}' my-container | cut -c1-12)
 ```bash
 cat ~/.fws/stacks/*/c/$id/profile.sb
 ```
-
-Execs and health checks run in the main process's sandbox, through its
-anchor, so `profile.sb` confines them too.
 
 To try a command under a container's exact confinement, run it with
 `sandbox-exec -f` on that file. It runs without the container library,
