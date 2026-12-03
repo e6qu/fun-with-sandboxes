@@ -230,7 +230,7 @@ Everything the engine keeps is under `-root`: images in `images/`,
 containers' roots, logs and Seatbelt profiles under
 `stacks/<stack>/c/<id>/`, volumes in `volumes/<name>/_data`, BuildKit's
 cache in `buildkit/`, and the compiled container library in `lib/`.
-[DESIGN](DESIGN.md#layout) lays out every file. Removing the directory,
+[ARCHITECTURE](ARCHITECTURE.md#state-on-disk) lays out every file. Removing the directory,
 with the engine stopped, removes every image, container and volume.
 
 ### Logs and debugging the engine

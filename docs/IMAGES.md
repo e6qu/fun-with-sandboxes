@@ -134,8 +134,10 @@ the other users exist, but nothing selects them.
 
 ## What every image shares
 
-- **Environment.** `PATH=/bin` and `TZ=UTC`, unless the image's section
-  gives another `Env`. "The CA bundle" is Mozilla's, at
+- **Environment.** An image's `Env` holds `PATH=/bin` and `TZ=UTC`; a
+  section's **Env** lists what it holds besides, a `PATH` it names
+  replaces `/bin`, and it says where `TZ` is absent. "The CA bundle" is
+  Mozilla's, at
   `/etc/ssl/certs/ca-certificates.crt` and linked from
   `/etc/ssl/cert.pem`; "Debian's full `PATH`" is
   `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`.
@@ -486,8 +488,8 @@ No entry program.
 
 - **Entry:** `/entrypoint.sh` is a Go program doing what the official
   script does. `influxd`, `run` or options run the server.
-- **Env:** `PATH=/usr/local/bin:/usr/bin:/bin` and the defaults of the
-  variables below that have one.
+- **Env:** `PATH=/usr/local/bin:/usr/bin:/bin`, no `TZ`, and the defaults
+  of the variables below that have one.
 - **Environment read:**
   - `DOCKER_INFLUXDB_INIT_MODE` (`setup` or `upgrade`) and
     `DOCKER_INFLUXDB_INIT_USERNAME`, `_PASSWORD`, `_ORG`, `_BUCKET`,
@@ -515,7 +517,8 @@ No entry program.
   `OPENSEARCH_INITIAL_ADMIN_PASSWORD` sets the demo admin's password, and
   `DISABLE_INSTALL_DEMO_CONFIG` and `DISABLE_SECURITY_PLUGIN` turn those
   parts off.
-- **Env:** `PATH`, `JAVA_HOME=/usr/share/opensearch/jdk`, and the official
+- **Env:** `PATH` with the JDK's and OpenSearch's `bin`, no `TZ`,
+  `JAVA_HOME=/usr/share/opensearch/jdk`, and the official
   image's `LD_LIBRARY_PATH`, which names the k-NN and neural-search
   plugins' directories this image does not have.
 - **Differs:** the minimal distribution with the security plugin alone,
@@ -714,7 +717,7 @@ No entry program. `Env` is `LOG_LEVEL=info` alone, with no `PATH` or
   with `--tlsverify`; with it empty, 2375 without TLS. Any other command
   runs with `DOCKER_HOST` set for the daemon, through the `docker` CLI when
   it names a docker command.
-- **Env:** `DOCKER_TLS_CERTDIR=/certs`, Debian's full `PATH`.
+- **Env:** `DOCKER_TLS_CERTDIR=/certs`, Debian's full `PATH`, no `TZ`.
 - **Requires:** the container MUST run `--privileged`: its `dockerd`
   serves the API of an engine fwsd nests in the container, whose socket
   `FWS_ENGINE` names. That `dockerd` takes `-H`/`--host`, `--tls`,
@@ -748,7 +751,8 @@ Built for macOS with cgo off.
   and its flags (`kube-apiserver --etcd-servers=...`), with go-runner's
   own `--log-file` and `--also-stdout` before it. The binary is in
   `/usr/local/bin`.
-- **Env:** Debian's full `PATH`, `SSL_CERT_FILE` at the CA bundle.
+- **Env:** Debian's full `PATH`, `SSL_CERT_FILE` at the CA bundle, no
+  `TZ`.
 - **Ports:** 6443 in `fws/kube-apiserver`, 10257 in
   `fws/kube-controller-manager`, 10259 in `fws/kube-scheduler`.
 - **Requires:** the API server advertises an address of its interfaces,
@@ -763,7 +767,7 @@ The kubelet with its darwin parts
 (`images/kubernetes/kubelet-darwin.patch`): the node's capacity and use
 come from macOS's kernel, and there are no cgroups.
 
-- **Env:** Debian's full `PATH`, `SSL_CERT_FILE`.
+- **Env:** Debian's full `PATH`, `SSL_CERT_FILE`, no `TZ`.
 - **Contents:** `/usr/local/bin/fws-kube-proxy` beside the kubelet, which
   keeps the node engine's services to the cluster's; directories
   `/etc/kubernetes/manifests`, `/var/lib/kubelet`, `/var/log/pods`.
@@ -780,7 +784,7 @@ come from macOS's kernel, and there are no cgroups.
   plane's images (`/kind/images/*.tar`, named in `/kind/images.txt`) into
   the node's engine under the names kubeadm gives them, and keeps the
   kubelet running with `fws-kube-proxy` beside it.
-- **Env:** Debian's full `PATH`, `SSL_CERT_FILE`.
+- **Env:** Debian's full `PATH`, `SSL_CERT_FILE`, no `TZ`.
 - **Requires:** the container MUST run `--privileged`, as kind's nodes
   are; without it the entry program exits with `the node needs its own
   engine`.
@@ -802,6 +806,7 @@ From `fws/kind-node`'s parts.
   `KUBECONFIG` defaulting to it), `k3s ctr`, `k3s crictl` and
   `k3s --version` run against it; `k3s agent` and other subcommands are
   refused.
+- **Env:** Debian's full `PATH`, `SSL_CERT_FILE`, no `TZ`.
 - **Flags and variables read:** `--node-name` (`K3S_NODE_NAME`, default
   the hostname), `--tls-san`, `--cluster-cidr` (default `10.42.0.0/16`),
   `--service-cidr` (default `10.43.0.0/16`), `--write-kubeconfig`/`-o`

@@ -1,5 +1,6 @@
-// Package api serves the Docker Engine API subset that the Docker CLI,
-// Docker Compose and Testcontainers use, backed by the engine.
+// Package api serves the Docker Engine API and Podman's libpod API, as the
+// Docker CLI, Docker Compose, Podman and Testcontainers use them, backed by
+// the engine.
 package api
 
 import (

@@ -126,9 +126,10 @@ knobs, each enforced by a real mechanism or refused.
   process group, or session with a TTY. Its output reaches the json-file
   log through pipes, so the shim sees the exit at once even while a
   descendant holds stdout.
-- **Environment.** The image's and container's variables, `PATH` and
-  `HOME` mapped into the root ([the contract](#the-rooted-at-a-directory-not-at--contract)),
-  and the `SANDBOX_*` and `FWS_*` variables the library reads. With
+- **Environment.** A process gets the image's and container's variables,
+  `PATH` and `HOME` mapped into the root
+  ([the contract](#the-rooted-at-a-directory-not-at--contract)), and the
+  `SANDBOX_*` and `FWS_*` variables the library reads. With
   `--init`, the engine links `fws-shim` at `/sbin/docker-init` in the root
   and puts it before the command; run by that name it acts as tini.
 - **Compiled profiles.** Compiling a profile costs far more than applying
@@ -182,21 +183,21 @@ knobs, each enforced by a real mechanism or refused.
   starts. With a limit set it samples the members every 100 ms, the
   kernel's default CFS period, and enforces:
   - `--memory`: the sum of the processes' physical footprints, which counts
-    compressed and swapped-out memory, so `--memory-swap` is accepted only equal to it;
-    past the limit the largest process is killed and the container reports
-    `OOMKilled`. The kernel also holds each program to the whole limit
-    through jetsam's fatal footprint limit (`posix_spawnattr_setjetsam_ext`),
-    which can be set only on a program being started or executed and
-    survives no fork or exec. So the spawn helper sets it on the command
-    and the anchor; the library sets it on each `posix_spawn` and runs each
-    `execve` as a `posix_spawn` with `POSIX_SPAWN_SETEXEC`, reading the
-    limit from the container's `memory.max`; and the anchor and
-    `docker-init`, Go programs the library does not load into, start
-    programs through `fws-shim`'s `memexec` role (`fws-memexec`). A process forked
-    without an exec is held by the shim's sum alone. `NOTE_EXIT_MEMORY`
-    marks a kill at the limit, which the shim counts as an OOM kill. No
-    process can change a running process's limit, so `docker update`
-    cannot raise a running container's memory limit.
+    compressed and swapped-out memory, so `--memory-swap` is accepted only
+    equal to it; past the limit the largest process is killed and the
+    container reports `OOMKilled`. The kernel also holds each program to the
+    whole limit through jetsam's fatal footprint limit
+    (`posix_spawnattr_setjetsam_ext`), which can be set only on a program
+    being started or executed and survives no fork or exec. So the spawn
+    helper sets it on the command and the anchor; the library sets it on each
+    `posix_spawn` and runs each `execve` as a `posix_spawn` with
+    `POSIX_SPAWN_SETEXEC`, reading the limit from the container's
+    `memory.max`; and the anchor and `docker-init`, Go programs the library
+    does not load into, start programs through `fws-shim`'s `memexec` role
+    (`fws-memexec`). A process forked without an exec is held by the shim's
+    sum alone. `NOTE_EXIT_MEMORY` marks a kill at the limit, which the shim
+    counts as an OOM kill. No process can change a running process's limit, so
+    `docker update` cannot raise a running container's memory limit.
   - `--cpus` / `--cpu-quota`: the processes' CPU time against the quota; a
     run over it stops them with `SIGSTOP` until the quota has paid it back,
     and the throttled periods and time show in `docker stats`.
@@ -397,23 +398,22 @@ An image's root, `images/roots/<digest>`, is made in two passes
 An image whose unpacking takes a second or more is logged with where the
 time went: `image <id> unpacked: blobs …, N of M layers unpacked …, merged
 …, usage …`, that is writing its blobs, unpacking the layers not yet
-cached, merging them and measuring the root. On create, the container gets
-an **APFS clone** of the image's root (`clonefile(2)`): copy-on-write,
-constant time, and near zero bytes until the container writes, with no
-union mount and no root.
-
-[ARCHITECTURE](ARCHITECTURE.md#image-pull-load-and-unpack) shows the path
-from a pull or load to an image's root.
+cached, merging them and measuring the root
+([ARCHITECTURE](ARCHITECTURE.md#image-pull-load-and-unpack) shows the
+path). On create, the container gets an **APFS clone** of the image's root
+(`clonefile(2)`): copy-on-write, constant time, and near zero bytes until
+the container writes, with no union mount and no root.
 
 Extraction keeps each entry's modification time and records what an
-unprivileged process cannot set (owner and mode, [above](#the-container-library)), setting a file's
-mode and records through its open descriptor rather than its path. It
-skips device nodes (the host's `/dev` serves containers) and refuses
-entries that would land outside the root: it refuses a symbolic link among
-an entry's parents, and remembers the parents it has found to be
-directories, forgetting them when an entry or whiteout removes one. The layers the engine writes — `docker commit`,
-BuildKit's, `export` and `cp` — carry the recorded mode and owner, root
-where none is recorded, never the host's user.
+unprivileged process cannot set (owner and mode,
+[above](#the-container-library)), setting a file's mode and records
+through its open descriptor rather than its path. It skips device nodes
+(the host's `/dev` serves containers) and refuses entries that would land
+outside the root: it refuses a symbolic link among an entry's parents, and
+remembers the parents it has found to be directories, forgetting them when
+an entry or whiteout removes one. The layers the engine writes — `docker
+commit`, BuildKit's, `export` and `cp` — carry the recorded mode and
+owner, root where none is recorded, never the host's user.
 
 ### The "rooted at a directory, not at /" contract
 
@@ -669,7 +669,7 @@ with or without the `/v1.xx` prefix:
 - Volumes: list, `create`, `{name}`, `prune`, `DELETE`
 - Builds: `POST /build`, `POST /build/prune`, `POST /grpc`, `POST /session`
 - The engine's own: `GET` and `PUT /fws/networks/{name}/services`, a
-  network's virtual services (Kubernetes below)
+  network's virtual services ([Kubernetes](#kubernetes))
 
 Create writes the container's `/etc/hosts`, `/etc/hostname`,
 `/etc/resolv.conf`, `/proc` and mount points, and an `/etc/os-release`
@@ -696,8 +696,9 @@ nested engine; non-`bridge` network drivers; IPAM drivers other than the
 default; and SCTP publishing.
 
 `top` reads the host's process table through `ps`, as dockerd does, keeps
-the container's processes ([the supervisor's members](#supervising-a-container), but the exec anchor) and presents
-the host paths in their command columns as the container's
+the container's processes ([the supervisor's
+members](#supervising-a-container), but the exec anchor) and presents the
+host paths in their command columns as the container's
 (`procs.PresentPaths`). `stats` sums the same processes' CPU time;
 `system_cpu_usage` is the machine's CPU time elapsed since the engine
 started. Memory, CPU throttling, block I/O, network counts and the pids
@@ -799,9 +800,9 @@ Pods and Deployments.
   container's output to the kubelet's log file in CRI's format, and serves
   exec, attach and port-forward streams on a loopback port.
 - **Nodes.** A kind node is a privileged container whose [nested
-  engine](#nested-engines) is its kubelet's runtime. The CRI reads the node's containerd
-  configuration, which kind patches (`internal/containerd`), at each pull
-  and pulls through the registry mirrors and hosts it names, dialling them
+  engine](#nested-engines) is its kubelet's runtime. The CRI reads the
+  node's containerd configuration, which kind patches
+  (`internal/containerd`), at each pull and pulls through the registry mirrors and hosts it names, dialling them
   on the node's networks (`Engine.DialNode`); any other setting leaves the
   runtime not ready.
 - **Cross-node pods.** Nested engines in privileged containers that share a

@@ -1,51 +1,51 @@
 # Use cases
 
+Complete walk-throughs: every file in full and every command in order,
+ending with a clean-up. [USAGE](USAGE.md) explains each client and option
+these use; [LIMITATIONS](../LIMITATIONS.md) says what differs from Docker.
 
-Each use case is a complete walk-through: what it is for, what it needs,
-every file in full, and every command in order, ending with how to clean
-up. Each starts in a new, empty directory and assumes:
+Each use case starts in a new, empty directory and assumes:
 
-- Go's install directory is on `PATH` ([Install](USAGE.md#install)), the engine
-  is running and `DOCKER_HOST` names its socket
-  ([Run the engine](USAGE.md#run-the-engine));
-- the Docker CLI and the plugins it uses are installed ([Clients](USAGE.md#clients));
-- `fws_get`, from [Get images](USAGE.md#get-images), is defined in the shell. Each
-  use case names the images it needs.
+- the engine is installed and running, and `DOCKER_HOST` names its socket
+  ([Install](USAGE.md#install), [Run the engine](USAGE.md#run-the-engine));
+- the Docker CLI and its plugins are installed ([Clients](USAGE.md#clients));
+- `fws_get` ([Get images](USAGE.md#get-images)) is defined in the shell.
 
-The end-to-end suite (`tests/e2e`) runs the same invocations; a use case
-names the test that does where there is one.
+Under its title, each lists what it **needs**: the images to `fws_get`
+and the tools to install; and, where there are any, the **tests** of the
+end-to-end suite (`tests/e2e`) that run the same steps on macOS in CI.
 
-- [Start the engine and run a first container](#start-the-engine-and-run-a-first-container)
-- [A web app with Postgres and Redis on Compose](#a-web-app-with-postgres-and-redis-on-compose)
-- [Build images FROM the catalog and publish them](#build-images-from-the-catalog-and-publish-them)
-- [Integration tests with Testcontainers](#integration-tests-with-testcontainers)
-- [A dev container for a Node.js project](#a-dev-container-for-a-nodejs-project)
-- [A dev container for a Rust project, with a feature of its own](#a-dev-container-for-a-rust-project-with-a-feature-of-its-own)
-- [End-to-end tests with Playwright](#end-to-end-tests-with-playwright)
-- [Docker in Docker and Docker outside of Docker](#docker-in-docker-and-docker-outside-of-docker)
-- [A local Kubernetes cluster with kind](#a-local-kubernetes-cluster-with-kind)
-- [A k3s cluster from Testcontainers](#a-k3s-cluster-from-testcontainers)
-- [Podman: the remote client, pods and kube play](#podman-the-remote-client-pods-and-kube-play)
-- [Networks, published ports and egress](#networks-published-ports-and-egress)
-- [Hold containers to resource limits](#hold-containers-to-resource-limits)
-- [Volumes, bind mounts, docker cp and backups](#volumes-bind-mounts-docker-cp-and-backups)
-- [Health checks, restarts and docker wait](#health-checks-restarts-and-docker-wait)
-- [A sandboxed graphical application](#a-sandboxed-graphical-application)
-- [AWS Lambda functions locally](#aws-lambda-functions-locally)
-- [CI on GitHub Actions' macOS runners](#ci-on-github-actions-macos-runners)
-- [A troubleshooting walk-through](#a-troubleshooting-walk-through)
+| Use case | Shows |
+|---|---|
+| [Start the engine and run a first container](#start-the-engine-and-run-a-first-container) | install, start, run, publish a port, exec, stop |
+| [A web app with Postgres and Redis on Compose](#a-web-app-with-postgres-and-redis-on-compose) | a Dockerfile, health checks, `compose watch`, two copies side by side |
+| [Build images FROM the catalog and publish them](#build-images-from-the-catalog-and-publish-them) | `FROM fws/base`, pip, a multi-stage Rust build, registries |
+| [Integration tests with Testcontainers](#integration-tests-with-testcontainers) | Go, Python, Java, Node.js and Bun, Rust |
+| [A dev container for a Node.js project](#a-dev-container-for-a-nodejs-project) | the Dev Containers CLI, `appPort`, VS Code |
+| [A dev container for a Rust project, with a feature of its own](#a-dev-container-for-a-rust-project-with-a-feature-of-its-own) | a local feature, a cache volume |
+| [End-to-end tests with Playwright](#end-to-end-tests-with-playwright) | Chromium and Firefox, against a Compose service |
+| [Docker in Docker and Docker outside of Docker](#docker-in-docker-and-docker-outside-of-docker) | a nested engine, TLS, the engine's own socket |
+| [A local Kubernetes cluster with kind](#a-local-kubernetes-cluster-with-kind) | two nodes, `kind load`, NodePort, `port-forward` |
+| [A k3s cluster from Testcontainers](#a-k3s-cluster-from-testcontainers) | Testcontainers' k3s module in a Go test |
+| [Podman: the remote client, pods and kube play](#podman-the-remote-client-pods-and-kube-play) | pods, `kube play`, `podman-compose` |
+| [Networks, published ports and egress](#networks-published-ports-and-egress) | subnets, aliases, allow lists, bandwidth |
+| [Hold containers to resource limits](#hold-containers-to-resource-limits) | memory, CPU, processes, disk, `docker update` |
+| [Volumes, bind mounts, docker cp and backups](#volumes-bind-mounts-docker-cp-and-backups) | named volumes, backups, bind mounts, `docker cp` |
+| [Health checks, restarts and docker wait](#health-checks-restarts-and-docker-wait) | health, restart policies, `docker wait` |
+| [A sandboxed graphical application](#a-sandboxed-graphical-application) | Electron with your desktop and pasteboard |
+| [AWS Lambda functions locally](#aws-lambda-functions-locally) | Python, Node.js and Java handlers |
+| [CI on GitHub Actions' macOS runners](#ci-on-github-actions-macos-runners) | a complete workflow |
+| [A troubleshooting walk-through](#a-troubleshooting-walk-through) | refusals, `-debug`, Seatbelt's log, `FWS_TRACE` |
 
 ## Start the engine and run a first container
 
-From nothing to a container answering on a port: install the engine, start
-it, get an image and run it the ways Docker runs one.
+From nothing to a container answering on a port.
 
-**Needs:** a Mac with Apple silicon, Go, the Xcode Command Line Tools and
-the Docker CLI ([Install](USAGE.md#install)).
+- **Needs:** a Mac with Apple silicon, Go, the Xcode Command Line Tools
+  and the Docker CLI ([Install](USAGE.md#install)).
 
-Install the commands, put Go's install directory on `PATH` (add the same
-line to `~/.zshrc` to keep it, [Install](USAGE.md#install)), and start the engine
-in the background:
+Install the commands, put Go's install directory on `PATH`, and start the
+engine in the background:
 
 ```bash
 go install github.com/e6qu/fun-with-sandboxes/cmd/...@latest
@@ -63,13 +63,11 @@ nohup fwsd > ~/fwsd.log 2>&1 &
 export DOCKER_HOST=unix://$HOME/.fws/docker.sock
 ```
 
-Wait until it answers; `~/fwsd.log` says why if it never does:
+Wait until it answers (`~/fwsd.log` says why if it never does):
 
 ```bash
 until docker version > /dev/null 2>&1; do sleep 1; done
 ```
-
-The server reports macOS:
 
 ```bash
 docker version --format '{{.Server.Os}}'
@@ -79,8 +77,8 @@ docker version --format '{{.Server.Os}}'
 darwin
 ```
 
-List what the catalog holds, then get Python under its `fws/` name, and
-define `fws_get` ([Get images](USAGE.md#get-images)) for the images that follow:
+List the catalog's language images, get Python under its `fws/` name,
+and define `fws_get` for the rest:
 
 ```bash
 fws catalog language
@@ -94,7 +92,7 @@ docker pull ghcr.io/e6qu/fws-python:3.14 && docker tag ghcr.io/e6qu/fws-python:3
 fws_get() { for i in "$@"; do docker pull "ghcr.io/e6qu/fws-$i" && docker tag "ghcr.io/e6qu/fws-$i" "fws/$i" || return; done; }
 ```
 
-Run a command and exit:
+Run a command:
 
 ```bash
 docker run --rm fws/python:3.14 python3 -c 'import platform; print("hello from", platform.system(), platform.machine())'
@@ -104,8 +102,7 @@ docker run --rm fws/python:3.14 python3 -c 'import platform; print("hello from",
 hello from Darwin arm64
 ```
 
-Run a server in the background, publish its port on loopback, and talk to
-it:
+Run a server, publish its port on loopback, and inspect it:
 
 ```bash
 docker run -d --name web -p 127.0.0.1:8000:8000 fws/python:3.14 python3 -m http.server 8000
@@ -131,7 +128,7 @@ docker exec web python3 -c 'import socket; print(socket.gethostname())'
 docker stats --no-stream web
 ```
 
-An interactive shell, in the catalog's base image:
+An interactive shell in the base image:
 
 ```bash
 fws_get base:1
@@ -141,7 +138,7 @@ fws_get base:1
 docker run -it --rm fws/base:1
 ```
 
-Clean up, and stop the engine (`SIGTERM` stops every container first):
+Clean up, and stop the engine, which stops every container first:
 
 ```bash
 docker rm -f web
@@ -154,14 +151,25 @@ pkill -x fwsd
 ## A web app with Postgres and Redis on Compose
 
 A Node.js service that counts visits in Postgres and hits in Redis, built
-from a Dockerfile and run with its databases as a Compose project; then
-edited live with `docker compose watch`, run twice side by side, and taken
-down with and without its data. `TestComposeWatch` and
-`TestTestcontainersCompose` run the same Compose features.
+from a Dockerfile; edited live with `docker compose watch`, run twice side
+by side, and taken down with and without its data.
 
-**Needs:** `fws_get node:24 postgres:16 redis:8`; Docker Compose.
+- **Needs:** `fws_get node:24 postgres:16 redis:8`; Docker Compose.
+- **Tests:** `TestComposeWatch` and `TestTestcontainersCompose` run the
+  same Compose features.
 
-Create the project, named `visits` after its directory:
+```mermaid
+flowchart LR
+  MAC["curl on the Mac"] -->|"127.0.0.1:3000"| WEB
+  subgraph STACK["project visits, network visits_default"]
+    WEB["web: built FROM fws/node:24"] -->|"db:5432"| DB["db: fws/postgres:16"]
+    WEB -->|"cache:6379"| CACHE["cache: fws/redis:8"]
+    DB --- V1[("volume pgdata")]
+    CACHE --- V2[("volume redisdata")]
+  end
+```
+
+The project is named `visits` after its directory:
 
 ```bash
 mkdir visits && cd visits && mkdir src
@@ -204,8 +212,8 @@ http.createServer(async (req, res) => {
 }).listen(3000, () => console.log("listening on 3000"));
 ```
 
-`Dockerfile`; `npm install` reaches the npm registry through the build's
-egress proxy:
+`Dockerfile` (`npm install` reaches the registry through the build's
+egress proxy):
 
 ```dockerfile
 FROM fws/node:24
@@ -223,7 +231,7 @@ CMD ["node", "src/server.js"]
 node_modules
 ```
 
-`compose.yaml`. The databases' images carry health checks, so `web` waits
+`compose.yaml`. The database images carry health checks, so `web` waits
 for them; `develop.watch` says what `docker compose watch` does with each
 change:
 
@@ -265,7 +273,7 @@ volumes:
   redisdata: {}
 ```
 
-Build and start the project, and wait for every service to be healthy:
+Build, start, and wait for every service to be healthy:
 
 ```bash
 docker compose up -d --build --wait
@@ -283,8 +291,6 @@ curl -s http://127.0.0.1:3000/
 {"greeting":"hello","visits":1,"hits":1}
 ```
 
-The services' logs, and commands in them:
-
 ```bash
 docker compose logs web
 ```
@@ -297,15 +303,14 @@ docker compose exec db psql -U postgres -d app -c 'SELECT count(*) FROM visits'
 docker compose exec cache redis-cli get hits
 ```
 
-Edit the code while it runs. Start watching, in a second terminal:
+Watch for changes, in a second terminal:
 
 ```bash
 docker compose watch --no-up
 ```
 
-Change the greeting; Compose copies `src` into the container and restarts
-the service, and its log says `Syncing` and then that the service
-restarted:
+Change the greeting. Compose copies `src` into the container and restarts
+the service:
 
 ```bash
 sed -i '' 's/greeting: "hello"/greeting: "hello again"/' src/server.js
@@ -320,12 +325,11 @@ curl -s http://127.0.0.1:3000/
 ```
 
 A change to `package.json` rebuilds the image and recreates the service.
-`Ctrl-C` stops watching. `docker compose watch` without `--no-up` builds
-and starts the project itself first.
+`Ctrl-C` stops watching; without `--no-up`, `watch` builds and starts the
+project first.
 
-A second copy of the project runs beside the first, under another project
-name, with containers, network, volumes and a block of host ports of its
-own:
+A second copy under another project name gets containers, a network,
+volumes and a block of host ports of its own:
 
 ```bash
 WEB_PORT=3001 docker compose -p visits-2 up -d --build --wait
@@ -339,8 +343,7 @@ curl -s http://127.0.0.1:3001/
 {"greeting":"hello again","visits":1,"hits":1}
 ```
 
-Clean up. `down` keeps the named volumes, so data outlives the containers;
-`down -v` removes them:
+Clean up. `down` keeps the named volumes; `down -v` removes them:
 
 ```bash
 docker compose -p visits-2 down -v
@@ -356,21 +359,18 @@ docker compose down -v
 
 ## Build images FROM the catalog and publish them
 
-Images of your own build `FROM` the catalog's darwin images: `fws/base`
-where you would use Alpine or Debian, and a language image for a toolchain.
-Builds run on the engine's BuildKit, `RUN` steps under Seatbelt, with the
-internet through a build-only proxy. `TestShellImages`, `TestBuildKit`,
-`TestRustToolchain` and `TestRegistryLoginAndImport` run the same steps.
+Three images, each a project in a directory of its own, built `FROM`
+the catalog's darwin images on the engine's BuildKit
+([Build](USAGE.md#build)), then pushed to a registry.
 
-**Needs:** `fws_get base:1 python:3.14 rust:1.100 toolbox:1`; buildx.
-
-Each of the three images is a project of its own, in a directory of its
-own.
+- **Needs:** `fws_get base:1 python:3.14 rust:1.100 toolbox:1`; buildx.
+- **Tests:** `TestShellImages`, `TestBuildKit`, `TestRustToolchain`,
+  `TestRegistryLoginAndImport`.
 
 ### A shell tool FROM fws/base
 
-`fws/base` has `bash`, `curl`, `git`, `jq` and the everyday commands, and
-no package manager ([IMAGES](IMAGES.md#fwsbase)).
+`fws/base` has `bash`, `curl`, `jq` and no package manager
+([IMAGES](IMAGES.md#fwsbase)).
 
 ```bash
 mkdir stars && cd stars
@@ -403,8 +403,7 @@ docker run --rm stars:1 golang/go
 
 ### A Python service FROM fws/python
 
-pip is installed with `python3 -m ensurepip`; packages come from PyPI
-through the build's egress proxy. There is no compiler in `fws/python`, so
+pip comes from `python3 -m ensurepip`. `fws/python` has no compiler, so
 packages need macOS wheels or to be pure Python.
 
 ```bash
@@ -469,8 +468,8 @@ docker rm -f flask
 ### A Rust binary in a multi-stage build
 
 The binary is built in `fws/rust`, with the crate registry in a cache
-mount that later builds reuse, and copied into `fws/base`. A third stage
-holds the binary alone, for `--output` to write it to the host.
+mount, and copied into `fws/base`. The `bin` stage holds the binary alone,
+for `--output` to write to the host.
 
 ```bash
 mkdir -p ../hello/src && cd ../hello
@@ -535,8 +534,7 @@ docker image inspect -f '{{.Os}}/{{.Architecture}}' hello:1
 darwin/arm64
 ```
 
-The binary is a macOS binary, so the one the `bin` stage holds runs on the
-Mac itself:
+The binary is a macOS binary, so it runs on the Mac itself:
 
 ```bash
 docker buildx build --target bin --output type=local,dest=out .
@@ -548,9 +546,9 @@ docker buildx build --target bin --output type=local,dest=out .
 
 ### Push to a local registry
 
-`fws/toolbox` serves a registry that keeps what is pushed to it in memory,
-as the end-to-end suite runs one for kind (`TestKindLocalRegistry`). The
-engine speaks plain HTTP to a registry on `localhost`:
+`fws/toolbox` serves a registry that keeps what is pushed to it in memory
+(`TestKindLocalRegistry` runs one). The engine speaks plain HTTP to a
+registry on `localhost`:
 
 ```bash
 docker run -d --name registry -p 127.0.0.1:5000:5000 fws/toolbox:1 registry 0.0.0.0:5000
@@ -566,8 +564,8 @@ docker rmi localhost:5000/hello:1 && docker pull localhost:5000/hello:1
 
 ### Push to GitHub's registry
 
-Log in with a token that may write packages, then tag and push. The image
-is `darwin/arm64`; it runs on fws engines alone.
+With a token that may write packages. The image is `darwin/arm64`, so it
+runs on fws engines alone.
 
 ```bash
 echo "$GHCR_TOKEN" | docker login ghcr.io -u your-user --password-stdin
@@ -577,8 +575,8 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u your-user --password-stdin
 docker tag hello:1 ghcr.io/your-user/hello:1 && docker push ghcr.io/your-user/hello:1
 ```
 
-`docker save hello:1 -o hello.tar` and `docker load -i hello.tar` carry an
-image to another Mac without a registry.
+Without a registry, `docker save hello:1 -o hello.tar` and
+`docker load -i hello.tar` carry an image to another Mac.
 
 Clean up:
 
@@ -586,31 +584,31 @@ Clean up:
 docker rm -f registry && docker rmi stars:1 hello-flask:1 hello:1 localhost:5000/hello:1
 ```
 
-A service in an image MUST follow the container contract, finding its paths
-and ports through the container library;
-[IMAGE-AUTHORING](IMAGE-AUTHORING.md) explains it, what an image can and
-cannot hold, and how to add an image to the catalog.
+A service in an image of your own follows the container contract
+([IMAGE-AUTHORING](IMAGE-AUTHORING.md)).
 
 ## Integration tests with Testcontainers
 
-A test that starts Postgres and Redis for itself, in each language
-Testcontainers serves, as `TestTestcontainersPython`,
-`TestTestcontainersJava`, `TestTestcontainersNode` and
-`TestTestcontainersRust` run them, and as `services_test.go` runs Go's
-modules. [Testcontainers](USAGE.md#testcontainers) lists the settings each library
-needs.
+A test that starts its own Postgres and Redis, in each language
+Testcontainers serves. Each language's project is a directory of its own.
+[Testcontainers](USAGE.md#testcontainers) lists the releases tested and
+the settings each library needs.
 
-**Needs:** `fws_get postgres:16 redis:8 ryuk:0.14.0`, the language's
-toolchain on the Mac, and `DOCKER_HOST` exported in the shell that runs the
-tests. Each language's project is a directory of its own. Tag the reaper
-as the version your library runs:
+- **Needs:** `fws_get postgres:16 redis:8 ryuk:0.14.0`, the language's
+  toolchain on the Mac, and `DOCKER_HOST` exported in the shell that runs
+  the tests.
+- **Tests:** `TestTestcontainersPython`, `TestTestcontainersJava`,
+  `TestTestcontainersNode`, `TestTestcontainersRust`; Go's modules in
+  `services_test.go` and `testcontainers_test.go`.
+
+Tag the reaper as the version Go, Java and Node.js run:
 
 ```bash
 docker tag fws/ryuk:0.14.0 testcontainers/ryuk:0.14.0
 ```
 
-Containers start in well under a second, so each test can start its own
-rather than share one.
+Each library removes the containers it started; the reaper removes them
+if the test process dies, and its own container goes a few seconds after.
 
 ### Testcontainers for Go
 
@@ -689,14 +687,14 @@ go get github.com/testcontainers/testcontainers-go@v0.45.0 github.com/testcontai
 go test -v ./...
 ```
 
-The reaper removes the containers if the test process dies.
-`testcontainers.Run` with `network.WithNetwork`, for containers that reach
-one another by alias, works the same way (`TestTestcontainersNetwork`).
+`testcontainers.Run` with `network.WithNetwork`, for containers that
+reach one another by alias, works the same way
+(`TestTestcontainersNetwork`).
 
 ### Testcontainers for Python
 
-Testcontainers for Python 4.15.0 runs Ryuk 0.8.1; tag the catalog's reaper
-under that name too:
+Testcontainers for Python 4.15.0 runs Ryuk 0.8.1; tag the reaper under
+that name too:
 
 ```bash
 docker tag fws/ryuk:0.14.0 testcontainers/ryuk:0.8.1
@@ -743,19 +741,15 @@ pip install testcontainers==4.15.0 redis 'psycopg[binary]' pytest
 pytest -q
 ```
 
-```
-2 passed
-```
+It ends with `2 passed`.
 
 ### Testcontainers for Java
 
-Testcontainers for Java refuses an engine whose `OSType` is not `linux`,
-so the engine answers it with a blank one, which it accepts. Its startup
-checks run `alpine`, a Linux image, so they MUST be turned off, with
-`TESTCONTAINERS_CHECKS_DISABLE=true` or `checks.disable=true` in
-`~/.testcontainers.properties`. It checks that a substitute image is
-compatible, so a test names what `fws/postgres` stands for with
-`asCompatibleSubstituteFor`.
+The startup checks run a Linux image, so they are turned off
+(`TESTCONTAINERS_CHECKS_DISABLE=true`, or `checks.disable=true` in
+`~/.testcontainers.properties`), and a test names what `fws/postgres`
+stands for with `asCompatibleSubstituteFor`
+([Testcontainers](USAGE.md#testcontainers)).
 
 `pom.xml`:
 
@@ -889,9 +883,9 @@ class StoreTest {
 TESTCONTAINERS_CHECKS_DISABLE=true mvn -q test
 ```
 
-It runs Ryuk privileged, which here gives the reaper an engine of its own
-that it does not use; `TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED=false`
-saves starting it.
+It runs Ryuk privileged, which here gives the reaper a nested engine it
+does not use; `TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED=false` saves
+starting one.
 
 ### Testcontainers for Node.js and Bun
 
@@ -1019,20 +1013,17 @@ fn redis() {
 cargo test -- --test-threads=1
 ```
 
-Clean up: each library removes what it started. The reaper's own
-container goes by itself a few seconds after the test process ends.
-
 ## A dev container for a Node.js project
 
 A Node.js project developed inside `fws/node`, with the Dev Containers CLI
 and with VS Code: the workspace mounted, dependencies installed after
-creation, the server's port on the Mac. `TestDevcontainerUp`,
-`TestDevcontainerAppPort`, `TestDevcontainerLifecycle` and
-`TestVSCodeDevContainersCustomizations` run the same settings.
+creation, the server's port on the Mac.
 
-**Needs:** `fws_get node:24`; the Dev Containers CLI
-(`npm install -g @devcontainers/cli`); for the second half, VS Code with
-the Dev Containers extension.
+- **Needs:** `fws_get node:24`; the Dev Containers CLI
+  (`npm install -g @devcontainers/cli`); for VS Code, its Dev Containers
+  extension.
+- **Tests:** `TestDevcontainerUp`, `TestDevcontainerAppPort`,
+  `TestDevcontainerLifecycle`, `TestVSCodeDevContainersCustomizations`.
 
 `package.json`:
 
@@ -1068,8 +1059,7 @@ test("greets", () => assert.equal(greet("you"), "hello, you"));
 ```
 
 `.devcontainer/devcontainer.json`. `appPort` publishes the container's
-port 3000 on the Mac's loopback; the lifecycle commands run in the
-container:
+port 3000 on the Mac's loopback:
 
 ```json
 {
@@ -1089,7 +1079,7 @@ container:
 }
 ```
 
-With the CLI, create the container and run the tests in it:
+Create the container and run the tests in it:
 
 ```bash
 devcontainer up --workspace-folder .
@@ -1099,7 +1089,7 @@ devcontainer up --workspace-folder .
 devcontainer exec --workspace-folder . npm test
 ```
 
-Start the server in the background; the process outlives the `exec`:
+Start the server in the background; it outlives the `exec`:
 
 ```bash
 devcontainer exec --workspace-folder . sh -c 'nohup npm start > /tmp/server.log 2>&1 &'
@@ -1114,21 +1104,17 @@ hello, dev container
 ```
 
 `devcontainer up` again reopens the same container;
-`--remove-existing-container` rebuilds it from scratch:
+`--remove-existing-container` rebuilds it:
 
 ```bash
 devcontainer up --workspace-folder . --remove-existing-container
 ```
 
-In VS Code, start it where it sees the engine (`code .` from a shell with
-`DOCKER_HOST` set, or after `docker context use fws`), and run **Dev
-Containers: Reopen in Container**. VS Code installs its macOS server and
-the extensions `customizations.vscode` names, applies the settings, runs
-`postAttachCommand`, and lends the container your Git configuration and
-SSH agent. A port listed in `forwardPorts` instead of `appPort` is
-forwarded by VS Code rather than published by the engine.
+In VS Code, started where it sees the engine ([VS Code](USAGE.md#vs-code)),
+run **Dev Containers: Reopen in Container**: it installs the extensions
+and settings of `customizations.vscode` and runs `postAttachCommand`.
 
-Clean up: the CLI labels the container with the workspace's path:
+Clean up; the CLI labels the container with the workspace's path:
 
 ```bash
 docker rm -f $(docker ps -aq --filter label=devcontainer.local_folder="$PWD")
@@ -1137,15 +1123,15 @@ docker rm -f $(docker ps -aq --filter label=devcontainer.local_folder="$PWD")
 ## A dev container for a Rust project, with a feature of its own
 
 A Rust project in `fws/rust`, with a named volume that keeps downloaded
-crates across rebuilds, and a dev container feature of the workspace's own
-that adds a `check` command. Features from the containers.dev collection
-install Linux packages and fail; a feature whose `install.sh` installs
-darwin programs, or scripts, works (`TestDevcontainerDockerfileAndFeature`,
-`TestDevcontainerRegistryFeature`).
+crates across rebuilds, and a local dev container feature that adds a
+`check` command. Features from the containers.dev collection install
+Linux packages and fail ([Dev Containers](USAGE.md#dev-containers)).
 
-**Needs:** `fws_get rust:1.100`; the Dev Containers CLI.
+- **Needs:** `fws_get rust:1.100`; the Dev Containers CLI.
+- **Tests:** `TestDevcontainerDockerfileAndFeature`,
+  `TestDevcontainerRegistryFeature`.
 
-Make the crate first, with the image's own cargo:
+Make the crate with the image's own cargo:
 
 ```bash
 docker run --rm -v "$PWD:/app" -w /app fws/rust:1.100 cargo init --vcs none --name hello .
@@ -1163,7 +1149,7 @@ docker run --rm -v "$PWD:/app" -w /app fws/rust:1.100 cargo init --vcs none --na
 }
 ```
 
-`.devcontainer/check/install.sh`; a feature's options reach it as
+`.devcontainer/check/install.sh`; the feature's options reach it as
 upper-case variables:
 
 ```bash
@@ -1205,7 +1191,7 @@ devcontainer exec --workspace-folder . check
 devcontainer exec --workspace-folder . cargo run
 ```
 
-Rebuilding keeps the crates in the `cargo-registry` volume:
+A rebuild keeps the crates in the `cargo-registry` volume:
 
 ```bash
 devcontainer up --workspace-folder . --remove-existing-container
@@ -1219,13 +1205,14 @@ docker rm -f $(docker ps -aq --filter label=devcontainer.local_folder="$PWD") &&
 
 ## End-to-end tests with Playwright
 
-Playwright's test runner over a project's specs, with Chromium in a plain
-container and Firefox in one granted the user's session, as
-`TestPlaywrightTest` runs them; then against a service of a Compose
-project.
+Playwright's test runner over a project's specs, in Chromium and Firefox,
+then against a service of a Compose project. The image's own
+`@playwright/test` runs the specs, so the Mac needs no Node.js
+([Playwright](USAGE.md#playwright)).
 
-**Needs:** `fws_get playwright:1.65`. No Node.js on the Mac: the image's
-own `@playwright/test` runs the specs.
+- **Needs:** `fws_get playwright:1.65`.
+- **Tests:** `TestPlaywrightTest`; `TestDevcontainerPlaywright` runs the
+  specs in a dev container, `{"image": "fws/playwright:1.65"}`.
 
 `playwright.config.ts`:
 
@@ -1254,28 +1241,26 @@ test("renders a page", async ({ page, browserName }) => {
 });
 ```
 
-Chromium runs in a container like any other:
+Chromium, in a plain container; it ends with `1 passed`:
 
 ```bash
 docker run --rm -v "$PWD:/app" fws/playwright:1.65 npx playwright test --project chromium --output test-results/chromium
 ```
 
-It ends with `1 passed`.
-
-macOS Firefox starts AppKit even headless, so it MUST run in a container
-granted the user's session, as your user:
+Firefox, in a container granted your session, as your user:
 
 ```bash
 docker run --rm --security-opt seatbelt=gui --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/app" fws/playwright:1.65 npx playwright test --project firefox --output test-results/firefox
 ```
 
-Screenshots and videos land in `test-results/` in the project.
+Screenshots and videos land in `test-results/`. In a dev container of
+the same image, the specs run with
+`devcontainer exec --workspace-folder . npx playwright test --project chromium`.
 
-To test the Compose project of
-[A web app with Postgres and Redis on Compose](#a-web-app-with-postgres-and-redis-on-compose),
-with that project up, add a spec that visits the service, and run the
-tests on the project's network, `visits_default`, with the service's name
-in `BASE_URL`:
+To test the project of
+[A web app with Postgres and Redis on Compose](#a-web-app-with-postgres-and-redis-on-compose)
+while it is up, add a spec, and run the tests on the project's network,
+`visits_default`, with the service's name in `BASE_URL`.
 
 `tests/visits.spec.ts`:
 
@@ -1293,12 +1278,6 @@ test("counts visits", async ({ page }) => {
 docker run --rm --network visits_default -e BASE_URL=http://web:3000 -v "$PWD:/app" fws/playwright:1.65 npx playwright test --project chromium
 ```
 
-There is no WebKit and no headed or full Chromium
-([IMAGES](IMAGES.md#fwsplaywright)). The same image serves a dev
-container, `{"image": "fws/playwright:1.65"}`, where
-`devcontainer exec --workspace-folder . npx playwright test --project chromium`
-runs the specs (`TestDevcontainerPlaywright`).
-
 Clean up:
 
 ```bash
@@ -1307,28 +1286,39 @@ rm -rf test-results
 
 ## Docker in Docker and Docker outside of Docker
 
-Two ways to run Docker from a container. Docker in Docker gives a
-container an engine of its own, for a CI job that builds and runs
-containers in isolation; Docker outside of Docker hands a container the
-engine's own socket, so what it starts are its siblings. `TestDockerInDocker`,
-`TestDockerInDockerTLS` and `TestDevcontainerDockerOutsideOfDocker` run
-both.
+Docker in Docker gives a container an engine of its own, for a CI job
+that builds and runs containers in isolation. Docker outside of Docker
+hands a container the engine's own socket, so what it starts are its
+siblings.
 
-**Needs:** `fws_get dind:29 python:3.14`.
+- **Needs:** `fws_get dind:29 python:3.14`.
+- **Tests:** `TestDockerInDocker`, `TestDockerInDockerTLS`,
+  `TestTestcontainersDinD`, `TestDevcontainerDockerOutsideOfDocker`.
+
+```mermaid
+flowchart LR
+  subgraph DIND["Docker in Docker"]
+    C1["dind container, --privileged"] -->|"its dockerd relays"| N1["nested engine, run by fwsd"]
+    N1 --> K1["nested containers: the outer docker ps lists none"]
+  end
+  subgraph DOOD["Docker outside of Docker"]
+    C2["container with docker.sock mounted"] -->|"/var/run/docker.sock"| F2["fwsd"]
+    F2 --> K2["sibling containers"]
+  end
+```
 
 ### An engine of its own
 
-`--privileged` gives the container an engine of its own, nothing more.
 `-e DOCKER_TLS_CERTDIR=` serves the nested engine without TLS:
 
 ```bash
 docker run -d --privileged --name dind -e DOCKER_TLS_CERTDIR= fws/dind:29
 ```
 
-Its `dockerd` logs `API listen on` once it serves; wait for it:
+Wait for its `dockerd` to serve:
 
 ```bash
-until docker logs dind 2>&1 | grep 'API listen on'; do sleep 1; done
+until docker logs dind 2>&1 | grep -q 'API listen on'; do sleep 1; done
 ```
 
 ```bash
@@ -1349,7 +1339,7 @@ docker save fws/python:3.14 | docker exec -i dind docker load
 docker exec dind docker run --rm fws/python:3.14 python3 -c 'print("nested")'
 ```
 
-Compose runs in it too. Copy a project in and bring it up:
+Compose runs in it too.
 
 `compose.yaml`:
 
@@ -1386,7 +1376,8 @@ docker rm -f dind
 ```
 
 With TLS, as Docker's image serves by default, the daemon makes its
-certificates in `/certs`; publish 2376 and use the client certificate:
+certificates in `/certs`, for `localhost` among other names. Publish 2376
+and use the client certificate:
 
 ```bash
 docker run -d --privileged --name dind-tls -p 127.0.0.1::2376 fws/dind:29
@@ -1400,8 +1391,6 @@ until docker logs dind-tls 2>&1 | grep -q 'API listen on .*:2376'; do sleep 1; d
 mkdir -p certs && docker cp dind-tls:/certs/client/. certs
 ```
 
-The certificates name `localhost`:
-
 ```bash
 docker --tlsverify --tlscacert certs/ca.pem --tlscert certs/cert.pem --tlskey certs/key.pem -H "tcp://localhost:$(docker port dind-tls 2376 | cut -d: -f2)" version --format '{{.Server.Os}}'
 ```
@@ -1410,13 +1399,10 @@ docker --tlsverify --tlscacert certs/ca.pem --tlscert certs/cert.pem --tlskey ce
 docker rm -f dind-tls && rm -rf certs
 ```
 
-Testcontainers for Go's DinD module runs
-`fws/dind:29` the same way (`TestTestcontainersDinD`).
-
 ### The engine's own socket
 
-Mount the engine's socket at `/var/run/docker.sock`; `fws/dind`'s Docker
-CLI, given a command, talks to it and starts no daemon:
+Given a command, `fws/dind`'s entry runs the Docker CLI against a mounted
+`/var/run/docker.sock` and starts no daemon:
 
 ```bash
 docker run --rm -v "$HOME/.fws/docker.sock:/var/run/docker.sock" fws/dind:29 docker ps --format '{{.Names}}'
@@ -1429,17 +1415,30 @@ the container does not see; pass it in:
 docker run --rm -v "$HOME/.fws/docker.sock:/var/run/docker.sock" -e HOST_PWD="$PWD" fws/dind:29 sh -c 'docker run --rm -v "$HOST_PWD:/w" fws/python:3.14 python3 -c "import os; print(os.listdir(\"/w\"))"'
 ```
 
-In a dev container, the same is two settings
+In a dev container this is two settings
 ([Docker outside of Docker](USAGE.md#docker-outside-of-docker)).
 
 ## A local Kubernetes cluster with kind
 
-A two-node cluster with kind, an image of your own loaded into it,
-deployed with `kubectl apply`, and reached through a NodePort and through
-`kubectl port-forward`. `TestKindCluster` runs the same steps.
+A two-node cluster, an image of your own loaded into it, deployed with
+`kubectl apply`, and reached through a NodePort and through
+`kubectl port-forward`. [kind](USAGE.md#kind) says how the cluster sits on
+the engine; [LIMITATIONS](../LIMITATIONS.md#kubernetes) what differs.
 
-**Needs:** `fws_get kind-node:1.37 nginx:1`; kind and kubectl
-(`brew install kind kubectl`).
+- **Needs:** `fws_get kind-node:1.37 nginx:1`; `brew install kind kubectl`.
+- **Tests:** `TestKindCluster`.
+
+```mermaid
+flowchart LR
+  B["docker build: site:1"] -->|"kind load docker-image"| CLUSTER
+  subgraph CLUSTER["kind cluster dev"]
+    CP["dev-control-plane: API server"]
+    W["dev-worker: NodePort 30080"] --> PODS["Deployment site: 2 pods"]
+  end
+  C1["curl 127.0.0.1:30080"] -->|"extraPortMappings"| W
+  C2["kubectl port-forward 8080:80"] --> CP
+  CP --> PODS
+```
 
 An image to deploy, built `FROM fws/nginx:1`.
 
@@ -1536,7 +1535,7 @@ kubectl apply -f site.yaml
 kubectl rollout status deployment/site
 ```
 
-Through the NodePort kind publishes:
+Through the NodePort:
 
 ```bash
 curl -s http://127.0.0.1:30080/
@@ -1552,13 +1551,12 @@ kubectl port-forward service/site 8080:80
 curl -s http://127.0.0.1:8080/
 ```
 
-Logs, a shell, and what a node holds:
+Logs, a file in a pod, and what a node holds. The image has a shell but
+no `cat`, so the shell reads the file:
 
 ```bash
 kubectl logs -l app=site
 ```
-
-The image has a shell but no `cat`; the shell reads the file:
 
 ```bash
 kubectl exec deployment/site -- sh -c 'while IFS= read -r l; do echo "$l"; done < /usr/share/nginx/html/index.html'
@@ -1574,17 +1572,15 @@ Clean up:
 kind delete cluster --name dev && docker rmi site:1
 ```
 
-[kind](USAGE.md#kind) lists what else works, and
-[LIMITATIONS](../LIMITATIONS.md#kubernetes) what differs.
-
 ## A k3s cluster from Testcontainers
 
-A single-node cluster for a Go test, from Testcontainers' k3s module, as
-`TestK3sModule` runs it: the module starts `fws/k3s`, hands back a
-kubeconfig, and loads images into the node.
+A single-node cluster for a Go test, from Testcontainers' k3s module: it
+starts `fws/k3s`, hands back a kubeconfig, and loads images into the node
+([k3s](USAGE.md#k3s)).
 
-**Needs:** `fws_get k3s:1.37 nginx:1 ryuk:0.14.0`,
-`docker tag fws/ryuk:0.14.0 testcontainers/ryuk:0.14.0`, Go.
+- **Needs:** `fws_get k3s:1.37 nginx:1 ryuk:0.14.0`,
+  `docker tag fws/ryuk:0.14.0 testcontainers/ryuk:0.14.0`, Go.
+- **Tests:** `TestK3sModule`.
 
 ```bash
 go mod init example.com/cluster
@@ -1654,19 +1650,19 @@ go get github.com/testcontainers/testcontainers-go@v0.45.0 github.com/testcontai
 go test -v -timeout 10m ./...
 ```
 
-The node MUST have an address outside loopback, which the default bridge
-the module uses gives it. Traefik, ServiceLB, the metrics server and the
-Helm controller are absent ([IMAGES](IMAGES.md#fwsk3s)).
+The module runs the node on the default bridge, which gives it the
+address outside loopback it needs.
 
 ## Podman: the remote client, pods and kube play
 
 Podman's remote client, a pod whose members share a network, Kubernetes
-YAML run with `podman kube play`, and a Compose file with
-`podman-compose`. `TestPodmanRemote`, `TestPodmanInfraPod`,
-`TestPodmanKubePlay` and `TestPodmanCompose` run the same steps.
+YAML with `podman kube play`, and a Compose file with `podman-compose`.
+No Podman machine: the engine serves Podman's API ([Podman](USAGE.md#podman)).
 
-**Needs:** `fws_get python:3.14 pause:3.10.2`; `brew install podman
-podman-compose`. No Podman machine: the engine serves Podman's API.
+- **Needs:** `fws_get python:3.14 pause:3.10.2`;
+  `brew install podman podman-compose`.
+- **Tests:** `TestPodmanRemote`, `TestPodmanInfraPod`,
+  `TestPodmanKubePlay`, `TestPodmanCompose`.
 
 ```bash
 export CONTAINER_HOST=unix://$HOME/.fws/docker.sock
@@ -1772,7 +1768,7 @@ spec:
 podman --remote kube play pod.yaml
 ```
 
-The init container runs first; the server answers once it has:
+The server answers once the init container has run:
 
 ```bash
 until curl -fs http://127.0.0.1:8000/; do sleep 1; done
@@ -1832,12 +1828,13 @@ podman-compose -p demo -f compose.yaml down
 ## Networks, published ports and egress
 
 User-defined networks with subnets and aliases, published ports and who
-may reach them, what containers may reach on the internet, and how fast.
-`TestNetworkSubnets`, `TestSharedNetworks`, `TestIngressAllowList`,
-`TestEgressAllowLists`, `TestNetworkDriverOptions` and `TestBandwidthLabels`
-run the same settings.
+may reach them, what containers may reach on the internet, and how fast
+([Networks](USAGE.md#networks), [Ports](USAGE.md#ports)).
 
-**Needs:** `fws_get redis:8 python:3.14 base:1`.
+- **Needs:** `fws_get redis:8 python:3.14 base:1`.
+- **Tests:** `TestNetworkSubnets`, `TestSharedNetworks`,
+  `TestIngressAllowList`, `TestEgressAllowLists`,
+  `TestNetworkDriverOptions`, `TestBandwidthLabels`.
 
 ### A network with a subnet and aliases
 
@@ -1881,14 +1878,10 @@ docker network connect app-net client && docker exec client python3 -c 'import s
 docker network disconnect app-net client
 ```
 
-An `--internal` network has no internet access; one created with
-`--opt com.docker.network.bridge.enable_icc=false` keeps its members from
-reaching one another.
-
 ### Published ports and who may reach them
 
-`-p 127.0.0.1::8000` publishes on a free loopback port, which `docker port`
-reports:
+`-p 127.0.0.1::8000` publishes on a free loopback port, which
+`docker port` reports:
 
 ```bash
 docker run -d --name echo -p 127.0.0.1::8000 fws/python:3.14 python3 -m http.server 8000
@@ -1911,8 +1904,8 @@ curl -sS --max-time 3 http://127.0.0.1:8001/ || echo refused
 
 ### What containers may reach on the internet
 
-Containers reach the internet through their stack's egress proxy. The label
-`fws.egress.allow` narrows what a container reaches:
+The label `fws.egress.allow` narrows what a container reaches through its
+stack's egress proxy:
 
 ```bash
 docker run --rm --label fws.egress.allow=github.com:443 fws/base:1 curl -fsSI https://github.com/
@@ -1941,8 +1934,7 @@ docker run --rm --network gh-only fws/base:1 curl -fsSI https://api.github.com/
 
 The labels `kubernetes.io/ingress-bandwidth` and
 `kubernetes.io/egress-bandwidth` set a container's rate in bits a second.
-A server that sends 4 MB, and a client held to 8 Mbit/s, about 1 MB a
-second:
+A server that sends 4 MB, and a client held to 8 Mbit/s, 1 MB a second:
 
 ```bash
 docker run -d --name blob --network app-net fws/python:3.14 python3 -c 'import http.server
@@ -1971,11 +1963,12 @@ docker rm -f cache-1 client echo lan-only blob && docker network rm app-net gh-o
 ## Hold containers to resource limits
 
 Memory, CPU, process and disk limits, held by the container's supervisor
-without cgroups, and changed on a running container with `docker update`.
-`TestMemoryLimit`, `TestCPUQuota`, `TestPidsLimit`, `TestUlimits`,
-`TestStorageQuota` and `TestPauseUnpauseUpdate` run the same limits.
+without cgroups, and changed on a running container with `docker update`
+([Resource limits](USAGE.md#resource-limits-and-docker-update)).
 
-**Needs:** `fws_get python:3.14 base:1`.
+- **Needs:** `fws_get python:3.14 base:1`.
+- **Tests:** `TestMemoryLimit`, `TestCPUQuota`, `TestPidsLimit`,
+  `TestUlimits`, `TestStorageQuota`, `TestPauseUnpauseUpdate`.
 
 A process past `--memory` is killed and the container reports it:
 
@@ -2005,7 +1998,8 @@ docker run -d --name busy --cpus 0.5 fws/python:3.14 python3 -c 'while True: pas
 docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.PIDs}}' busy
 ```
 
-`--pids-limit` counts processes; `fork` fails with `EAGAIN` at the limit:
+`--pids-limit` counts processes, a health check's command among them;
+`fork` fails with `EAGAIN` at the limit:
 
 ```bash
 docker run --rm --pids-limit 5 fws/python:3.14 python3 -c 'import os, time
@@ -2023,12 +2017,14 @@ except OSError as e:
 fork 5 failed: Resource temporarily unavailable
 ```
 
-A health check's command is a process too, and counts against the limit.
-
-`--ulimit nofile` and a disk quota on the container's root:
+`--ulimit nofile`, and a disk quota on the container's root:
 
 ```bash
 docker run --rm --ulimit nofile=256:256 fws/python:3.14 python3 -c 'import resource; print(resource.getrlimit(resource.RLIMIT_NOFILE))'
+```
+
+```
+(256, 256)
 ```
 
 ```bash
@@ -2057,8 +2053,8 @@ docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig
 134217728 1000000000 50 on-failure
 ```
 
-A running container's memory limit can be lowered, not raised; raising it,
-or changing `--cpuset-cpus`, needs a stop first:
+A running container's memory limit can be lowered, not raised; raising
+it, or changing `--cpuset-cpus`, takes a stop first:
 
 ```bash
 docker stop worker && docker update --memory 512m worker && docker start worker
@@ -2075,12 +2071,12 @@ docker rm -f hog busy worker
 
 ## Volumes, bind mounts, docker cp and backups
 
-Data kept apart from a container: named volumes, host directories, files
-copied in and out, and a volume's backup and restore.
-`TestBindVolume`, `TestTmpfsVolume`, `TestVolumeSubpathAndNoCopy` and
-`TestDockerCp` run the same mounts.
+Named volumes, host directories, files copied in and out, and a volume's
+backup and restore ([Volumes and mounts](USAGE.md#volumes-and-mounts)).
 
-**Needs:** `fws_get postgres:16 base:1`.
+- **Needs:** `fws_get postgres:16 base:1`.
+- **Tests:** `TestBindVolume`, `TestTmpfsVolume`,
+  `TestVolumeSubpathAndNoCopy`, `TestDockerCp`.
 
 A named volume outlives its containers:
 
@@ -2165,10 +2161,6 @@ docker cp site/index.html box:/tmp/ && docker exec box cat /tmp/index.html
 docker cp box:/tmp/index.html ./copied.html
 ```
 
-`--tmpfs /scratch` gives a directory emptied at each start, and
-`--read-only` makes the root read-only; `--mount type=image` mounts another
-image's files.
-
 Clean up:
 
 ```bash
@@ -2178,9 +2170,10 @@ docker rm -f db db2 box && docker volume rm pgdata pgdata-restored site && rm -r
 ## Health checks, restarts and docker wait
 
 A container's health, what waits on it, and what the engine does when a
-container exits. Health checks behave as in Docker, with Docker's events.
+container exits, with Docker's events and back-off
+([Health checks and restart policies](USAGE.md#health-checks-and-restart-policies)).
 
-**Needs:** `fws_get python:3.14 base:1`.
+- **Needs:** `fws_get python:3.14 base:1`.
 
 A health check from the command line, probing the server on loopback:
 
@@ -2192,19 +2185,14 @@ docker run -d --name web --health-cmd 'python3 -c "import urllib.request; urllib
 until [ "$(docker inspect -f '{{.State.Health.Status}}' web)" = healthy ]; do sleep 1; done; echo healthy
 ```
 
-`docker events --filter event=health_status` streams each change of
-health as it happens.
-
 ```bash
 docker inspect -f '{{.State.Health.Status}} {{(index .State.Health.Log 0).ExitCode}}' web
 ```
 
-The catalog's services carry health checks of their own, so
-`docker compose up --wait` and `condition: service_healthy` wait for them;
-`--no-healthcheck` turns an image's off.
+`docker events --filter event=health_status` streams each change of
+health.
 
-A restart policy restarts a container that exits, with Docker's back-off.
-`on-failure:3` tries three times:
+`on-failure:3` restarts a failing container three times:
 
 ```bash
 docker run -d --name flaky --restart on-failure:3 fws/base:1 sh -c 'echo started; exit 1'
@@ -2223,7 +2211,7 @@ docker logs flaky
 ```
 
 `unless-stopped` and `always` restart a container whenever it exits, and
-start it again when the engine starts, unless it was stopped by hand:
+start it when the engine starts, unless it was stopped by hand:
 
 ```bash
 docker run -d --name keeper --restart unless-stopped fws/python:3.14 python3 -m http.server 8000
@@ -2248,13 +2236,13 @@ docker rm -f web flaky keeper job
 ## A sandboxed graphical application
 
 A macOS application in a container: it opens its windows on your desktop
-and uses the pasteboard, and reads none of your files but its mount.
-`TestElectronInAContainer` runs this one.
+and uses the pasteboard, and reads none of your files but its mount. It
+runs with your session (`--security-opt seatbelt=gui`), as your user, and,
+being Chromium-based, with `--no-sandbox`
+([The user's session](USAGE.md#the-users-session-seatbeltgui)).
 
-**Needs:** `fws_get base:1`. The container MUST be granted the user's
-session (`--security-opt seatbelt=gui`) and run as your user; a
-Chromium-based application MUST run with `--no-sandbox`
-([LIMITATIONS](../LIMITATIONS.md#isolation)).
+- **Needs:** `fws_get base:1`.
+- **Tests:** `TestElectronInAContainer`.
 
 Electron, as its project ships it for macOS:
 
@@ -2284,8 +2272,7 @@ app.on("window-all-closed", () => app.quit());
 docker run --rm --security-opt seatbelt=gui --user "$(id -u):$(id -g)" -v ~/electron:/app fws/base:1 /app/Electron.app/Contents/MacOS/Electron --no-sandbox /app/main.js
 ```
 
-A window opens. In another terminal, the pasteboard holds what the
-container wrote:
+A window opens. In another terminal:
 
 ```bash
 pbpaste
@@ -2296,10 +2283,10 @@ copied in a container
 ```
 
 Closing the window ends the container. The keychain stays denied, so an
-application that keeps secrets there needs a fallback, such as VS Code's
+application that keeps secrets there needs a fallback, as VS Code's
 `--use-mock-keychain` ([Graphical applications](USAGE.md#graphical-applications)).
-When an application misbehaves, [Seatbelt's log](USAGE.md#seatbelt-denials) says
-what it was refused.
+[Seatbelt's log](USAGE.md#seatbelt-denials) says what a misbehaving
+application was refused.
 
 Clean up:
 
@@ -2309,15 +2296,13 @@ rm -rf ~/electron electron-v38.2.0-darwin-arm64.zip
 
 ## AWS Lambda functions locally
 
-A function's handler run under AWS's Runtime Interface Emulator, invoked
-over HTTP as the Lambda base images take invocations. `TestLambdaPython`,
-`TestLambdaNode` and `TestLambdaJava` run the same functions.
+A function's handler under AWS's Runtime Interface Emulator, which takes
+invocations on the container's port 8080 at
+`/2015-03-31/functions/function/invocations`. The image's one argument is
+the handler.
 
-**Needs:** `fws_get lambda/python:3.14 lambda/nodejs:24 lambda/java:17`.
-
-The emulator takes invocations on the container's port 8080 at
-`/2015-03-31/functions/function/invocations`, and the image's one argument
-is the handler.
+- **Needs:** `fws_get lambda/python:3.14 lambda/nodejs:24 lambda/java:17`.
+- **Tests:** `TestLambdaPython`, `TestLambdaNode`, `TestLambdaJava`.
 
 ### Python
 
@@ -2345,7 +2330,8 @@ curl -s -d '{"name": "lambda"}' http://127.0.0.1:9000/2015-03-31/functions/funct
 {"greeting": "hello lambda", "runtime": "AWS_Lambda_python3.14"}
 ```
 
-A handler's exception comes back as Lambda reports it:
+A handler's exception comes back as Lambda reports it, with its
+`errorType`, `ValueError`:
 
 ```bash
 curl -s -d '{"fail": true}' http://127.0.0.1:9000/2015-03-31/functions/function/invocations
@@ -2431,11 +2417,11 @@ docker rm -f fn-py fn-node fn-java && docker rmi fn-java:1
 ## CI on GitHub Actions' macOS runners
 
 A workflow that starts the engine on a GitHub-hosted Apple silicon runner,
-gets the images a project's tests use, and runs them: Compose and
-Testcontainers alike. The repository's own `e2e` job
-(`.github/workflows/ci.yml`) does the same at scale.
+gets the images a project's tests use, and runs Go tests and a Compose
+project ([Continuous integration](USAGE.md#continuous-integration)).
 
-**Needs:** a repository whose tests reach the engine through `DOCKER_HOST`.
+- **Needs:** a repository whose tests reach the engine through
+  `DOCKER_HOST`.
 
 `.github/workflows/test.yml`:
 
@@ -2492,39 +2478,36 @@ jobs:
             sed -n 's/.*Sandbox: \([^(]*\)([0-9]*) \(deny.*\)/\1 \2/p' | sort | uniq -c | sort -rn
 ```
 
-GitHub's macOS runners have the Xcode Command Line Tools, which `fwsd`
-builds its container library with as it starts. The runners also carry
-Python, Java with Maven, Node.js and rustup, so Testcontainers for those
-languages needs only the reaper's tag of the version each runs
-([Integration tests with Testcontainers](#integration-tests-with-testcontainers)).
-To save the pulls on each run, `docker save` the images into an
-`actions/cache` directory and start the engine with `-image-archives` on
-it, which loads each the first time a test asks for it, as the
-repository's CI does ([CONTRIBUTING](../CONTRIBUTING.md#ci)).
+- `fws catalog -published postgres redis` pulls every tag of each,
+  `postgres:16` and `postgres:18` alike.
+- The runners carry Python, Java with Maven, Node.js and rustup, so
+  Testcontainers in those languages needs only the reaper's tag
+  ([Integration tests with Testcontainers](#integration-tests-with-testcontainers)).
+- To save the pulls, `docker save` the images into an `actions/cache`
+  directory and start the engine with `-image-archives` on it: it loads
+  each archive the first time a test asks for one of its images.
 
 ## A troubleshooting walk-through
 
-How to find out why a container failed: what the engine refused, what the
-sandbox denied, and where a program lost its way among paths.
+Why a container failed: what the engine refused, what the sandbox
+denied, and where a program lost its way among paths
+([Troubleshooting](USAGE.md#troubleshooting)).
 
-**Needs:** `fws_get python:3.14 base:1`.
+- **Needs:** `fws_get python:3.14 base:1`.
+- **Tests:** `TestSettingsTheEngineRefuses`.
 
 **An option the engine cannot honour** fails at create, with the reason;
-nothing is silently ignored (`TestSettingsTheEngineRefuses`):
+[LIMITATIONS](../LIMITATIONS.md) lists each refusal:
 
 ```bash
 docker run --rm --oom-score-adj 500 fws/base:1 true
 ```
 
 ```
-docker: Error response from daemon: OOM score adjustments are not supported …
+docker: Error response from daemon: OOM score adjustments are not supported: macOS ends processes under memory pressure by its own measure
 ```
 
-[LIMITATIONS](../LIMITATIONS.md) lists every refusal and why. A Linux image
-fails at pull, a multi-platform one with `image platforms (linux/amd64, …)
-do not include the engine platform (darwin/arm64)` and a single-platform one with `image platform
-(linux/amd64) does not match the engine platform (darwin/arm64)`: use the
-catalog's, or build `FROM` it.
+A Linux image fails at pull ([Get images](USAGE.md#get-images)).
 
 **The engine's view.** Restart the engine with `-debug` to log every API
 request and the steps of each container's create and start:
@@ -2541,10 +2524,9 @@ until docker version > /dev/null 2>&1; do sleep 1; done
 docker run --rm fws/base:1 true && tail -n 20 ~/fwsd.log
 ```
 
-**What the sandbox denied.** A container that fails with `Operation not
-permitted`, or a program that gives up quietly, was most likely denied
-something by Seatbelt. Watch the denials while it runs, in a second
-terminal:
+**What the sandbox denied.** A program that fails with `Operation not
+permitted`, or gives up quietly, was most likely denied something by
+Seatbelt. Watch the denials in a second terminal:
 
 ```bash
 log stream --style compact --predicate 'sender == "Sandbox"'
@@ -2554,11 +2536,16 @@ log stream --style compact --predicate 'sender == "Sandbox"'
 docker run --rm fws/base:1 cat /Users/Shared/anything
 ```
 
-The stream shows a line such as `Sandbox: cat(12345) deny(1)
-file-read-data /Users/Shared/anything`: the process, the operation and
-what it named. A container reads its root, its mounts and the macOS system
-tree, not the rest of your files, so the fix is a mount (`-v`). Afterwards,
-each distinct denial once:
+The stream shows a line such as this one, with the process, the
+operation and what it named:
+
+```
+Sandbox: cat(12345) deny(1) file-read-data /Users/Shared/anything
+```
+
+A container reads its root, its mounts and the macOS system tree, so the
+fix is a mount (`-v`). Afterwards, each distinct denial once
+([SEATBELT](SEATBELT.md#finding-what-a-container-was-denied)):
 
 ```bash
 log show --last 10m --style compact --predicate 'sender == "Sandbox"' | sed -n 's/.*Sandbox: \([^(]*\)([0-9]*) \(deny.*\)/\1 \2/p' | sort | uniq -c | sort -rn
@@ -2575,20 +2562,19 @@ docker run -d --name probe fws/base:1 sleep 600
 cat ~/.fws/stacks/*/c/$(docker inspect -f '{{.Id}}' probe | cut -c1-12)/profile.sb | head -n 40
 ```
 
-**Where a program looked for a file.** `FWS_TRACE=1` has the container
-library print each call that asks about a file's place, what the path
-mapped to and what came back ([Tracing paths](USAGE.md#tracing-paths)):
+**Where a program looked for a file.** `FWS_TRACE=1` prints each call
+that asks about a file's place, what the path mapped to and what came
+back ([Tracing paths](USAGE.md#tracing-paths)); the last calls before a
+failure show where the program lost its way:
 
 ```bash
 docker run --rm -e FWS_TRACE=1 fws/python:3.14 python3 -c 'import os; os.stat("/etc/hosts")' 2>&1 | grep '^fws: ' | tail -n 5
 ```
 
-The last calls before a failure show where the program lost its way.
-
-**A container that cannot reach something.** From inside a container, a
-server on the Mac is refused (`ECONNREFUSED`): run the server in a
-container on the same network instead. A `403` from the proxy means the
-destination is off an `fws.egress.allow` list or is the Mac itself:
+**A container that cannot reach something.** A server on the Mac refuses
+containers: run it in a container on the same network. A `403` from the
+egress proxy means the destination is off an `fws.egress.allow` list or is
+on the Mac. The proxy's settings:
 
 ```bash
 docker run --rm fws/base:1 sh -c 'env | grep -i _proxy'
@@ -2600,4 +2586,5 @@ Clean up:
 docker rm -f probe
 ```
 
-[Common errors](USAGE.md#common-errors) maps the other messages to their causes.
+[Common errors](USAGE.md#common-errors) maps other messages to their
+causes.
