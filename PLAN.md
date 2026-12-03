@@ -1,15 +1,10 @@
 # Plan
 
-fws is a container engine for macOS that serves the Docker Engine API and
-Podman's libpod API, so the stock `docker` CLI, Docker Compose, `podman`,
-Testcontainers and kind drive it unchanged. Its containers run macOS
-binaries, each confined by Seatbelt. It gives the Docker primitives that
-translate to macOS and refuses those that do not.
-
-How its parts fit together is in [ARCHITECTURE](docs/ARCHITECTURE.md),
-how each works in [DESIGN](docs/DESIGN.md), what differs from Docker in
-[LIMITATIONS](LIMITATIONS.md), and how it got here in
-[HISTORY](docs/HISTORY.md).
+fws is a container engine for macOS that serves the Docker Engine API,
+Podman's libpod API and Kubernetes' CRI, so the stock `docker` CLI, Docker
+Compose, `podman`, Testcontainers and kind drive it unchanged. Its
+containers run macOS binaries, each confined by Seatbelt. It gives the
+Docker primitives that translate to macOS and refuses those that do not.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/info/rfc2119).
 
@@ -49,36 +44,35 @@ darwin base images (`fws/base`, the language and service images), and
 
 ## Status
 
-The roadmap is finished. Its last three steps were enforced isolation
+The roadmap is finished; its last steps were enforced isolation
 ([#84](https://github.com/e6qu/fun-with-sandboxes/pull/84)), the limits
 macOS can enforce
 ([#85](https://github.com/e6qu/fun-with-sandboxes/pull/85)), and networks,
 images and the CLI
 ([#86](https://github.com/e6qu/fun-with-sandboxes/pull/86)).
 
-CI's end-to-end tests run every client [README](README.md#what-drives-it)
-lists against the engine on macOS 15; the engine's own tests run on macOS
-15 and 26. The catalog holds 46 darwin images at 57 tags, published to
-`ghcr.io/e6qu/fws-*` ([IMAGES](docs/IMAGES.md)); Kubernetes is at 1.37.2.
+- CI runs every client the [README](README.md#what-drives-it) lists
+  against the engine on macOS 15, and the engine's own tests on macOS 15
+  and 26.
+- The catalog holds 46 darwin images at 57 tags, published to
+  `ghcr.io/e6qu/fws-*` ([IMAGES](docs/IMAGES.md)); Kubernetes is at 1.37.2.
+- The kernel enforces a container's file access, TCP connections, process
+  listing and POSIX IPC (Seatbelt) and its memory, CPU and pids limits
+  (its supervisor and per-process limits); a disk image of its own
+  enforces a disk quota, and its router and egress proxy its network
+  membership, bandwidth and allow lists. The container library presents
+  the rest: paths, ports, interfaces, routes, users and the process tree.
+  [LIMITATIONS](LIMITATIONS.md) lists what is presented without being
+  enforced.
 
-Seatbelt enforces a container's file reads and writes, its TCP
-connections, its process listing and its POSIX IPC. Its supervisor and
-the kernel's per-process limits enforce its memory, CPU and pids limits, a
-disk image of its own its disk quota, and its router and egress proxy its
-network membership, bandwidth and allow lists. The container library
-presents the rest: paths, ports, interfaces, routes, users and the process
-tree. [LIMITATIONS](LIMITATIONS.md) lists what is presented without being
-enforced.
-
-The work from here is correctness and upkeep. The static checks CI runs
+The work from here is correctness and upkeep: the static checks CI runs
 MUST stay clean, every bug found MUST be fixed where it is found, and the
-tests that run Compose, Testcontainers, Podman, Kubernetes, kind and k3s
-keep compatibility with them.
+end-to-end tests keep compatibility with Compose, Testcontainers, Podman,
+Kubernetes, kind and k3s.
 
 ## Upkeep
 
 The catalog, Kubernetes, etcd and kind SHOULD be at their newest upstream
-releases. This upkeep MAY be done at any time, but MUST NOT go ahead of
-the roadmap. An update takes the newest release; where nixpkgs lags, the
-release is built here
+releases, updated at any time. An update takes the newest release; where
+nixpkgs lags, the release is built here
 ([IMAGE-AUTHORING](docs/IMAGE-AUTHORING.md#update-an-image-to-a-new-upstream-release)).
