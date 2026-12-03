@@ -72,7 +72,10 @@ line followed by rules:
     and everything in it.
   - `(regex #"^/dev/ttys[0-9]+$")` matches a pattern.
   - `(local ip "localhost:8080")` and `(remote ip "localhost:5432")` match
-    addresses; `localhost` matches `127.0.0.1` and `::1`.
+    addresses, TCP and UDP alike, and `(remote udp "localhost:53")` UDP
+    alone; `localhost` matches `127.0.0.1` and `::1`.
+  - `(target same-sandbox)` matches processes in the caller's sandbox,
+    for `signal` and `process-info*`.
   - `(global-name "com.apple.foo")` and `(global-name-prefix "fws.")` match
     Mach service names.
   - `(ipc-posix-name-prefix "fws1234.")` matches POSIX shared memory and
@@ -213,26 +216,27 @@ rm -rf /tmp/sb-tutorial
 
 ## How fws uses it
 
-Every container process runs under a profile that `internal/seatbelt`
-renders from the container's spec (`seatbelt.Spec`).
-[ARCHITECTURE](ARCHITECTURE.md#security-boundaries) sets out what the
-profile enforces beside what the engine's other processes enforce and
-what the container library only presents. Each section denies an
-operation family and then allows what the container owns:
+Every container process runs under a profile that
+`internal/seatbelt/profile.go` renders from the container's
+`seatbelt.Spec`. Each section denies an operation family, then allows what
+the container owns. In the order rendered:
 
 | Section | Allows |
 |---|---|
-| Baseline | `(deny default)` with Apple's `system.sb`, then forks, sysctl reads but the process table's listings (`ProcListings`, unless on the host's PID namespace), pseudo-terminals, `file-ioctl`, IPC, inbound network and socket creation, except kernel control and link-layer sockets (domains 32 and 27) |
-| File writes | the container's root (unless read-only), its writable volumes, its port directory, files the engine names (such as the shared-memory ledger) and a few devices |
-| File reads | nothing, then, as under chroot: the container's root and volumes, its port directory, the container library and helper, its stack's network file and limit files, the system trees every process needs (`SystemReadPaths`), and the host files a root would hold (`HostReadPaths`: the shells, `/private/var/select`, the time zone, `/private/etc/ssl`, `services`, `protocols`). A container granted the user's session reads everything under `/` but the engine's state and the trees that hold user data or other software (`DeniedReadRoots`). Of the files outside the root and the system tree, only the container library can be mapped executable |
-| Execution | programs in the root and in volumes not mounted `noexec`, the system shells `popen()` and `system()` hard-code and `/usr/bin/env` for scripts' interpreters (`SystemShells`), and the engine's helper binary `fws-shim`, which starts the exec anchor and runs `fws-memexec` |
-| Network | Unix sockets in the root, volumes and port directory, the shim's sockets, a privileged container's nested engine API, and syslog's; binds on the loopback host ports behind the container's ports; connections to those ports, its router's and, with internet access, the egress proxy's; UDP datagrams to its stack's block, where the routers' relays and flow ports lie. Another member is reached only through the container's router, which checks they share a network |
-| Mach services | lookups of a fixed list of Apple services (`MachServices`), and registering and looking up the container's own under its IPC prefix |
-| IPC | POSIX shared memory and semaphores under the container's IPC prefix, and System V IPC, whose keys the container library keeps apart; `--ipc none` denies both, `--ipc host` leaves POSIX names open |
-| Signals and process information | processes in the same sandbox only, and their task name ports; every process with `--pid host` |
-| The user's session | nothing, unless the container was created with `--security-opt seatbelt=gui`: then lookups of the window server, pasteboard, Launch Services, fonts, input methods, preferences, audio and GPU services (`GUIMachServices`), the IOKit user clients of surfaces, the GPU, displays and audio (`GUIIOKitClasses`), IOKit properties, preference reads, and the fonts, colour profiles and keyboard layouts under `/Library` (`GUIReadPaths`). The keychain's services stay denied |
+| Baseline | `(deny default)` on Apple's `system.sb`; then forks, pseudo-terminals, `file-ioctl`, IPC, inbound network, sysctl reads but the process table's listings (`ProcListings`, unless `--pid host`), and socket creation but kernel control and link-layer sockets (domains 32 and 27) |
+| File writes | the root (unless read-only), writable volumes, the port directory, files the engine names (such as the shared-memory ledger), and `/dev/null`, `/dev/tty`, `/dev/ptmx`, `/dev/fd/*`, `/dev/ttys*` and a few more devices |
+| File reads | as under chroot: the root, volumes and port directory; the container library, helper and the files the engine names (the stack's network file, limit files); the system tree (`SystemReadPaths`); the host files a root would hold (`HostReadPaths`: the shells, `/private/var/select`, the time zone, `/private/etc/ssl`, `services`, `protocols`). Only the container library can be mapped executable from outside the system tree |
+| Execution | the root's programs, those of volumes not mounted `noexec`, the shells `popen()` and `system()` hard-code and `/usr/bin/env` (`SystemShells`), and the helper binary `fws-shim`, which runs the exec anchor and `fws-memexec` |
+| Network | binding Unix sockets in the root, writable volumes and port directory, and the loopback host ports behind the container's ports; reaching Unix sockets there and in any volume, the shim's process socket, a nested engine's API and syslog's; connecting to its own ports, its router's and, given internet access, its egress proxy's; UDP datagrams to its stack's block, where routers' relays and flow ports lie |
+| Mach services | looking up a fixed list of Apple services (`MachServices`: directory lookups, notifications, logging, trust evaluation, FSEvents); registering and looking up its own under its IPC prefix |
+| The user's session | with `--security-opt seatbelt=gui` only: the window server, pasteboard, Launch Services, fonts, input methods, preferences, audio and GPU services (`GUIMachServices`); the IOKit user clients of surfaces, the GPU, displays and audio (`GUIIOKitClasses`); IOKit properties and preference reads; fonts, colour profiles and keyboard layouts under `/Library` (`GUIReadPaths`); and reads of the whole host but `DeniedReadRoots` and the engine's state. The keychain's services stay denied |
+| IPC | POSIX shared memory and semaphores under the IPC prefix; System V IPC, whose keys the container library keeps apart. `--ipc none` denies both and Mach registration; `--ipc host` leaves POSIX names open |
+| Signals and process information | processes and task name ports in the same sandbox; every process with `--pid host` |
 | Read-only and masked paths | last, so no allowance above reaches them: writes denied under read-only paths, reads and writes under masked ones |
-| IOKit and the rest | nothing: `(deny default)` keeps them denied |
+
+Anything else, IOKit included, stays denied by `(deny default)`.
+[ARCHITECTURE](ARCHITECTURE.md#security-boundaries) sets what the profile
+enforces beside the engine's other processes and the container library.
 
 Since the last matching rule wins, a container's read of a file, by its
 resolved host path, comes out of the profile's rules
@@ -264,49 +268,44 @@ flowchart TD
   UX -->|"yes"| UOK{"in the root, a volume or the port directory, or the shim's, syslog's or a nested engine's socket?"}
   UOK -->|"yes"| ALLOW["allowed"]
   UOK -->|"no"| DENY["denied: EPERM"]
-  UX -->|"no"| TCP{"TCP to localhost: a port it binds, its router or its egress proxy?"}
-  TCP -->|"yes"| ALLOW
-  TCP -->|"no"| UDP{"UDP to localhost, on a port of its stack's block?"}
+  UX -->|"no"| IP{"to localhost: a port it binds, its router's or its egress proxy's?"}
+  IP -->|"yes"| ALLOW
+  IP -->|"no"| UDP{"a UDP datagram to a port of its stack's block?"}
   UDP -->|"yes"| ALLOW
   UDP -->|"no"| DENY
   DENY -->|"TCP to loopback: the library reports"| REF["ECONNREFUSED"]
 ```
 
-A denied operation fails with `EPERM`, with one exception the container
-library makes: a TCP connection to a loopback port outside the container's
-reach, the host's, fails with `ECONNREFUSED`, as it would in a network
-namespace where nothing listens there.
+### Applying it
 
-The engine applies the profile without `sandbox-exec`
-([DESIGN §3a](DESIGN.md#3a-isolation-and-limits-without-cgroups) has the
-details):
+The engine applies the profile without `sandbox-exec`; [DESIGN, starting a
+process](DESIGN.md#starting-a-process) has the mechanism. What matters
+for Seatbelt:
 
-- `fws-shim`, the container's supervisor, starts the main process through
-  the C spawn helper (`internal/pathmap/src/spawn.c`), which applies the
-  profile's compiled bytecode with `sandbox_apply` and executes the
-  container's program; both builders start each build step the same way. The engine compiles each profile text once, with
-  `sandbox_compile_string`, and keeps the bytecode as `profile.bin`; where
-  macOS refuses it, the helper compiles the text with `sandbox_init`.
-- No Apple-signed binary sits between the helper and the program, so the
-  container library reaches every container process: macOS strips
-  `DYLD_INSERT_LIBRARIES` from programs Apple signs.
-- dyld drops the variable for programs signed with the hardened runtime
-  too, as vendors' downloads are. The helper, and the library at every
-  exec, replace such a program's signature with an ad hoc one without the
-  runtime's flags before it starts (`internal/pathmap/src/hardened.h`),
-  where the container's profile lets them write the file.
-- No program in a container can sandbox itself further, since macOS
-  refuses a second profile; Chromium-based applications therefore run with
-  `--no-sandbox`.
-- A process can signal only processes of its own sandbox, and a process
-  that enters a profile by itself is a sandbox of its own (step 4 of the
-  tutorial shows the inheritance). So the main process's helper starts an
-  exec anchor inside the sandbox before it executes the program, and
-  `docker exec` and health checks start through the anchor, in the same
-  sandbox as the main process.
+- **The spawn helper enters the sandbox.** `fws-shim` starts the main
+  process, and both builders each build step, through the C spawn helper
+  (`internal/pathmap/src/spawn.c`). It applies the profile's bytecode,
+  compiled once with `sandbox_compile_string` and kept as `profile.bin`,
+  with `sandbox_apply`, or the text with `sandbox_init` where macOS
+  refuses the bytecode, then executes the container's program.
+- **The library reaches every container process.** macOS strips
+  `DYLD_INSERT_LIBRARIES` from programs Apple signs, so no Apple-signed
+  binary sits between the helper and the program. dyld drops it for
+  programs signed with the hardened runtime too, as vendors' downloads
+  are: the helper, and the library at every exec, re-sign such a program
+  ad hoc without the runtime's flags (`internal/pathmap/src/hardened.h`),
+  where the profile lets them write the file.
+- **Execs share the main process's sandbox.** A process can signal only
+  processes of its own sandbox, and one that enters a profile by itself is
+  a sandbox of its own. So the helper starts an exec anchor inside the
+  sandbox before it executes the program, and `docker exec` and health
+  checks start through the anchor.
+- **No program in a container can sandbox itself further**, as macOS
+  refuses a second profile ([LIMITATIONS](../LIMITATIONS.md#isolation)
+  has the consequence for Chromium).
 
-Seatbelt decides what a container can do; the library decides only what it
-sees.
+Seatbelt decides what a container can do; the library decides only what
+it sees ([ARCHITECTURE](ARCHITECTURE.md#security-boundaries)).
 
 ### Reading a container's profile
 
@@ -364,14 +363,9 @@ in `tests/e2e` does the same with whole containers and stacks, for example
 
 ## Limits
 
-Seatbelt confines a process. It does not virtualise one:
-
-- **The host's view stays visible.** A container shares the host's pids,
-  its loopback and its System V IPC keys.
-- **Containers run as the engine's user.** Seatbelt stops a container from
-  reading or writing what its profile denies. It is still no security
-  boundary against code that sets out to attack the host:
-  [LIMITATIONS](../LIMITATIONS.md) lists what that leaves open.
-- **The interface is undocumented.** Apple can change Seatbelt's operations
-  and filters between macOS releases. The rule tests in `internal/seatbelt`
-  are what notice.
+Seatbelt confines a process; it does not virtualise one. A container
+shares the host's pids, loopback and System V IPC keys, and runs as the
+engine's user: [LIMITATIONS](../LIMITATIONS.md#isolation) lists what that
+leaves open. The interface is also undocumented, so Apple can change its
+operations and filters between macOS releases; the rule tests in
+`internal/seatbelt` are what notice.
