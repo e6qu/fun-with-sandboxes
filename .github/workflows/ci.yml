@@ -30,6 +30,8 @@ jobs:
       - uses: ./.github/actions/go-modules
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: the docs' links
+        run: scripts/check-links.py
       - name: cross-build
         run: |
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
