@@ -834,4 +834,23 @@ Pods and Deployments.
   when it changes and every 30 s (`-resync`), so a restarted engine gets it
   back.
 
-PERF_PLACEHOLDER
+## Performance
+
+CI's macOS jobs run the benchmarks below on every push
+(`.github/workflows/ci.yml`, macOS 15 and 26); the figures are approximate
+and drift with the runner.
+
+| What | Figure | Benchmark |
+|---|---|---|
+| A process start to `main`: native, with any library inserted (the loader loses its prebuilt launch), plus `fwsroot`'s interposing | about 3.4 ms, 7 ms, and 4 ms more, some 25 µs per interposed function | `BenchmarkStartCost` (`internal/pathmap`) |
+| `stat` and `open` of a file the container holds, through `fwsroot` | within about 1 µs of native | `BenchmarkCalls` (`internal/pathmap`) |
+| Compiling a profile's text; applying compiled bytecode | about 15 ms; about 35 µs | `BenchmarkCompile`, `BenchmarkApply` (`internal/seatbelt`) |
+| A container's main process start through the spawn helper, end to end | printed, no figure kept here | `BenchmarkStart`, `BenchmarkSpawn` (`internal/runtime`) |
+
+Hence the compiled-profile cache and its compile overlapping the
+supervisor's start ([starting a process](#starting-a-process)), and the
+library reading a file's extended attributes only when it is marked
+`UF_NODUMP` ([owners and modes](#the-container-library)). `fwsd -debug`
+logs the time of each step of a container's create and start, and a slow
+load or unpack logs where its time went ([images](#images),
+[layers and roots](#layers-and-roots)).
