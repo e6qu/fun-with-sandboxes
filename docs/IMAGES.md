@@ -86,7 +86,8 @@ Each row links to the image's reference section.
 Each image's OCI config, from its spec (`images/<name>/image.json`) and
 build (`scripts/build-images.sh`). In the Users column, *server* marks the
 user the entry program runs the server as, and `User` the config's user;
-the other users exist, but nothing selects them.
+the other users exist, but nothing selects them. An empty side of `·`
+means the config sets no entrypoint or no command.
 
 | Name | Entrypoint · Cmd | Ports | Volumes | Users (uid:gid, home) | Health |
 |---|---|---|---|---|---|
@@ -267,7 +268,8 @@ No entry program.
   9001 is the Runtime API.
 - **Env:** `LANG=en_US.UTF-8`, `LAMBDA_TASK_ROOT=/var/task`,
   `LAMBDA_RUNTIME_DIR=/var/runtime`, `AWS_EXECUTION_ENV`
-  (`AWS_Lambda_python3.14`, `AWS_Lambda_nodejs24.x`, `AWS_Lambda_java17`),
+  (`AWS_Lambda_python3.14`, `AWS_Lambda_nodejs24.x`, `AWS_Lambda_java17`,
+  by the tag),
   `SSL_CERT_FILE`, and on Node.js `NODE_USE_ENV_PROXY=1`.
 - **Differs:** the runtime is the image's own client of the Runtime API,
   not AWS's runtime interface client:
