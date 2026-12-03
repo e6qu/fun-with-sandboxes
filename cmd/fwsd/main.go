@@ -1,5 +1,6 @@
-// Command fwsd serves the Docker Engine API on a unix socket and runs each
-// container on the host under Seatbelt, without root and without a VM.
+// Command fwsd serves the Docker Engine API, Podman's libpod API and
+// Kubernetes' CRI on a unix socket and runs each container on the host
+// under Seatbelt, without root and without a VM.
 package main
 
 import (

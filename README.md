@@ -43,18 +43,15 @@ flowchart LR
 
 ## Quick start
 
-On a Mac with Apple silicon, install the Xcode Command Line Tools, whose
-clang builds the container library as `fwsd` starts:
+On a Mac with Apple silicon, install the Xcode Command Line Tools (their
+clang builds the container library as `fwsd` starts), then Go and the
+Docker CLI, here with [Homebrew](https://brew.sh). Homebrew's `docker` is
+the client alone, not Docker Desktop; a Go older than `go.mod` names
+fetches the newer release itself.
 
 ```bash
 xcode-select --install
 ```
-
-Then install Go and the Docker CLI, here with
-[Homebrew](https://brew.sh). Homebrew's
-`docker` is the command-line client alone, not Docker Desktop; fws serves
-the API it talks to. A Go older than the release `go.mod` names fetches
-that release itself.
 
 ```bash
 brew install go docker
@@ -65,8 +62,8 @@ go install github.com/e6qu/fun-with-sandboxes/cmd/...@latest
 ```
 
 `go install` puts the commands in `$(go env GOPATH)/bin` (`~/go/bin`
-unless `GOBIN` names another directory), which is not on `PATH` by
-default. Add it, here and in your shell's profile:
+unless `GOBIN` says otherwise), which is not on `PATH` by default. Add it,
+now and in your shell's profile:
 
 ```bash
 export PATH="$(go env GOPATH)/bin:$PATH"
@@ -76,21 +73,19 @@ export PATH="$(go env GOPATH)/bin:$PATH"
 echo 'export PATH="$(go env GOPATH)/bin:$PATH"' >> ~/.zshrc
 ```
 
-Start the engine; it runs in the foreground, keeps its state in `~/.fws`
+Start the engine. It runs in the foreground, keeps its state in `~/.fws`
 and serves `~/.fws/docker.sock`:
 
 ```bash
 fwsd
 ```
 
-In another terminal:
+In another terminal, point the Docker CLI at it, pull an image from the
+catalog (public on `ghcr.io`, no login) under its catalog name, and run it:
 
 ```bash
 export DOCKER_HOST=unix://$HOME/.fws/docker.sock
 ```
-
-The catalog's images are public on `ghcr.io` and pull without a login.
-Pull one and give it its catalog name:
 
 ```bash
 docker pull ghcr.io/e6qu/fws-python:3.14 && docker tag ghcr.io/e6qu/fws-python:3.14 fws/python:3.14
@@ -101,7 +96,7 @@ docker run --rm fws/python:3.14 python3 -c 'print("hello from a container")'
 ```
 
 Containers run macOS programs, so images are `darwin/arm64`; Linux images
-from Docker Hub do not run. fws comes with a catalog of darwin images:
+from Docker Hub do not run. The [catalog](docs/IMAGES.md) holds darwin
 databases, brokers, services, language toolchains, AWS Lambda runtimes,
 Playwright, Docker in Docker, Kubernetes and kind, and `fws/base` to build
 `FROM`.
@@ -122,7 +117,8 @@ CI runs each of these against the engine on macOS:
 
 | Document | What it covers |
 |---|---|
-| [USAGE](docs/USAGE.md) | installing and running the engine, each client, use cases, troubleshooting |
+| [USAGE](docs/USAGE.md) | installing and running the engine, each client, troubleshooting |
+| [USE-CASES](docs/USE-CASES.md) | worked walk-throughs: every file and command for a task, start to clean-up |
 | [IMAGES](docs/IMAGES.md) | the image catalog and each image's reference |
 | [IMAGE-AUTHORING](docs/IMAGE-AUTHORING.md) | writing Dockerfiles `FROM` the catalog; adding, changing and updating catalog images |
 | [LIMITATIONS](LIMITATIONS.md) | where fws differs from Docker, and why |

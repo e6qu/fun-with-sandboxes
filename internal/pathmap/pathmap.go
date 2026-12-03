@@ -1,6 +1,7 @@
 // Package pathmap builds fwsroot, the library the engine loads into every
 // container process to give it the container's view of paths, identity,
-// users and groups, and hostname (see src/fwsroot.c). The engine compiles it
+// users and groups, hostname, processes and network: ports, interfaces,
+// routes and names (see src/fwsroot.c). The engine compiles it
 // from the source it embeds, with the host's C compiler, once per version.
 package pathmap
 

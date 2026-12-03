@@ -81,13 +81,15 @@ for p in third_party/buildkit-patches/*.patch; do
 done
 gofmt -w "$dest"
 
+notice=
+[ -f "$dest/NOTICE" ] && notice=" and \`NOTICE\`"
 cat > "$dest/README.md" <<README
 # BuildKit $version (vendored subset)
 
 These are the packages of [BuildKit](https://github.com/moby/buildkit)
 $version that \`internal/buildkit\` uses, copied by
 \`scripts/sync-buildkit.sh\` under BuildKit's Apache License 2.0 (see
-\`LICENSE\` and \`NOTICE\`).
+\`LICENSE\`$notice).
 
 Changes from upstream:
 

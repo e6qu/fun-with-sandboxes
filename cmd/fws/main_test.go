@@ -32,6 +32,9 @@ func TestCatalog(t *testing.T) {
 	if json.Unmarshal(b.Bytes(), &got) != nil || len(got) != 1 || got[0].Name != "node" {
 		t.Errorf("json node:\n%s", b.String())
 	}
+	if err := run([]string{"catalog", "-json", "-published"}, &b); err == nil {
+		t.Error("-json with -published printed one of them")
+	}
 	if err := run([]string{"catalog", "nothing"}, &b); err == nil {
 		t.Error("an unknown filter listed images")
 	}

@@ -1,42 +1,24 @@
 # Design
 
-How fws works. It runs containers on the host, with no virtual machine and
-no privileged helper, using the only isolation primitives macOS offers an
-unprivileged process: **Seatbelt** sandbox profiles, **APFS copy-on-write
-clones**, and **per-stack resource assignment**. The engine is written in
-Go for `darwin/arm64`. [ARCHITECTURE](ARCHITECTURE.md) is the map of its
-processes and packages and of how a request travels through them; this
-document is the reference for each mechanism.
+How each mechanism of fws works. It runs containers on the host, with no
+virtual machine and no privileged helper, using the only isolation
+primitives macOS offers an unprivileged process: **Seatbelt** sandbox
+profiles, **APFS copy-on-write clones**, and **per-stack resource
+assignment**. [ARCHITECTURE](ARCHITECTURE.md) is the map of its processes,
+packages, state on disk and flows.
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/info/rfc2119).
+- [Scope](#scope) and [the core problem](#the-core-problem)
+- [Isolation model](#isolation-model), [without cgroups](#isolation-and-limits-without-cgroups)
+- [Image and root filesystem](#image-and-root-filesystem)
+- [Per-stack resource assignment](#per-stack-resource-assignment)
+- [Networking](#networking-without-root-or-a-network-stack), [routers](#routers)
+- [Nested engines](#nested-engines)
+- [Docker Engine API surface](#docker-engine-api-surface), [BuildKit](#buildkit),
+  [the classic builder](#the-classic-builder), [Podman's API](#podmans-api),
+  [Kubernetes](#kubernetes)
+- [Performance](#performance)
 
-1. [Scope](#1-scope)
-2. [The core problem and the chosen resolution](#2-the-core-problem-and-the-chosen-resolution)
-3. [Isolation model](#3-isolation-model), [without cgroups](#3a-isolation-and-limits-without-cgroups)
-4. [Image and root filesystem](#4-image-and-root-filesystem)
-5. [Per-stack resource assignment](#5-per-stack-resource-assignment)
-6. [Networking without root or a network stack](#6-networking-without-root-or-a-network-stack)
-7. [The image catalog](#7-the-image-catalog)
-8. [Docker Engine API surface](#8-docker-engine-api-surface), [BuildKit](#buildkit), [the classic builder](#the-classic-builder), [Podman's API](#podmans-api), [Kubernetes](#kubernetes)
-9. [Runtime launch sequence](#9-runtime-launch-sequence)
-10. [Go implementation](#10-go-implementation)
-11. [Testing](#11-testing)
-
-## 1. Scope
-
-### What it is
-
-- A daemon that serves the Docker Engine API, Podman's API and Kubernetes'
-  CRI over one Unix socket.
-- A runtime that launches each container as a host process tree confined by a
-  generated Seatbelt profile, rooted in an APFS clone of the image's unpacked
-  layers.
-- A per-stack allocator that hands every stack a private port range and a
-  private directory, so unrelated stacks never collide or observe each
-  other.
-
-[ARCHITECTURE](ARCHITECTURE.md#overview) shows the parts and what passes
-between them, all on the Mac.
+## Scope
 
 ### What it is not
 
@@ -45,8 +27,9 @@ between them, all on the Mac.
   user's data out of reach, against mistakes rather than attackers.
 - **Not a Linux container runtime.** It runs macOS-native (Mach-O,
   `darwin/<arch>`) images only; Linux ELF images need a VM or emulation, both
-  excluded. Images come from the Nix-built catalog (§7) or from Dockerfiles
-  built on it ([PLAN](../PLAN.md#non-goals)).
+  excluded. Images come from the Nix-built catalog
+  ([IMAGES](IMAGES.md)) or from Dockerfiles built on it
+  ([PLAN](../PLAN.md#non-goals)).
 - **Not root-requiring.** No step uses `sudo`, installs a kext, disables SIP,
   adds `lo0` aliases, or writes `pf` rules. A design choice that needs root is
   replaced with an unprivileged equivalent.
@@ -78,8 +61,7 @@ Another stack's files, ports, environment and logs, and the right to signal
 its processes, stay denied. [LIMITATIONS](../LIMITATIONS.md) lists every
 gap.
 
-
-## 2. The core problem and the chosen resolution
+## The core problem
 
 On Linux, Docker isolation comes from namespaces: each container gets its own
 mount table, network stack and PID space. macOS offers none of these to an
@@ -88,19 +70,21 @@ unprivileged process. Two consequences drive the design:
 1. **No private `/`.** A container process sees the host's real paths, and
    an overlay cannot be mounted at `/` without root. Each container gets an
    APFS clone as its root *directory*, and the container library presents
-   it at `/` (§3a, §4).
+   it at `/` ([the container library](#the-container-library),
+   [image and root filesystem](#image-and-root-filesystem)).
 2. **No private network stack.** Every container shares the host's loopback
    and port space; two containers cannot both own `:5432`. The engine
    **assigns** each container real, distinct host ports, and the container
    library binds a container port's host port in its place, so a service
-   listens on its container port as written (§5, §6).
+   listens on its container port as written
+   ([assignment](#per-stack-resource-assignment),
+   [networking](#networking-without-root-or-a-network-stack)).
 
 This is **isolation by assignment, enforced by Seatbelt**: the engine hands
 out non-overlapping resources, and Seatbelt stops a container using anything
 it was not handed.
 
-
-## 3. Isolation model
+## Isolation model
 
 | Dimension | Primitive | Guarantee | Gap (accepted) |
 |---|---|---|---|
@@ -108,17 +92,17 @@ it was not handed.
 | Filesystem read of host | Seatbelt `(deny file-read*)`, then allow the root, its volumes, the container library, its network file, the system tree and the host files a root would hold; a container granted the user's session reads the host but its data roots and the engine's state | No read of the host outside the root, volumes and system tree: not `$HOME`, other stacks' roots, `/private/etc` but its time zone, certificates and services and protocols databases, `/usr/bin` but `env`, or shared temporary directories | The system tree is readable |
 | Cross-stack visibility | Per-stack directory tree and per-stack Seatbelt path allowances | Stack A's profile names only A's paths; A cannot read or write B | — |
 | Ports | Engine allocates a disjoint range per stack; Seatbelt `(deny network-bind)` and `(deny network-outbound)` except the container's own ports, its router and its egress proxy | Two stacks never clash; a container binds only its grants and reaches other members only through its router | Host sees all listening sockets globally |
-| Process signalling | Seatbelt `(deny signal)` and `(deny process-info*)` except same-sandbox, and `(deny sysctl-read)` of the process table's listings; the library lists the sandbox's processes from its shim (`pidns.OpTable`). `--pid host` allows both (`FWS_PIDNS=host`); `--pid container:` shares a namespace through the shims (§3a) | A cannot `kill`, inspect or list B's processes | pids are the host's |
+| Process signalling | Seatbelt `(deny signal)` and `(deny process-info*)` except same-sandbox, and `(deny sysctl-read)` of the process table's listings; the library lists the sandbox's processes from its shim (`pidns.OpTable`). `--pid host` allows both (`FWS_PIDNS=host`); `--pid container:` shares a namespace through the shims ([below](#supervising-a-container)) | A cannot `kill`, inspect or list B's processes | pids are the host's |
 | Default deny | Seatbelt `(deny default)` on Apple's `system.sb` baseline, each operation class re-allowed by name | No IOKit, Mach registration, preferences, AppleEvents, kernel control sockets or anything else the profile does not name | — |
 | IPC | Seatbelt `ipc-posix-name-prefix` filters; the library's per-container System V keys | POSIX shared memory and semaphores confined to a per-container name prefix; System V keys hashed with it; `--ipc none` denies all IPC | A System V key is presented, not confined: a guessed hashed key reaches another container's object |
-| Resource limits | Per-container supervisor (§3a); `setrlimit`, the nice value, the disk I/O tier and a QoS clamp through the spawn helper | Memory, CPU, pids caps, `--ulimit`, priority and disk I/O tiers | Enforced by ending, stopping or killing processes, not by refusing allocations; the library refuses forks at the pids limit |
+| Resource limits | Per-container supervisor ([below](#supervising-a-container)); `setrlimit`, the nice value, the disk I/O tier and a QoS clamp through the spawn helper | Memory, CPU, pids caps, `--ulimit`, priority and disk I/O tiers | Enforced by ending, stopping or killing processes, not by refusing allocations; the library refuses forks at the pids limit |
 | Identity | Runs as the invoking user; the library presents the user `--user` or `USER` names, resolved against the container's own `/etc/passwd` and `/etc/group` | Programs see the container's user and groups, as under Docker | Presented, not enforced |
 
 An unsupported knob returns a clear API error rather than silently doing
 nothing. [`SEATBELT.md`](SEATBELT.md) shows the profile's sections and how to
 read a container's profile and its denials.
 
-### 3a. Isolation and limits without cgroups
+## Isolation and limits without cgroups
 
 macOS gives an unprivileged process no cgroups, namespaces or capability
 sets. The engine composes what it does give — `posix_spawn` attributes,
@@ -126,7 +110,7 @@ sets. The engine composes what it does give — `posix_spawn` attributes,
 process events, `SIGSTOP`/`SIGCONT` and Seatbelt's filters — into the same
 knobs, each enforced by a real mechanism or refused.
 
-#### Starting a process
+### Starting a process
 
 - **Spawn helper.** Every container's main process and every build step
   starts as the spawn helper (`internal/pathmap/src/spawn.c`), through
@@ -138,9 +122,18 @@ knobs, each enforced by a real mechanism or refused.
   profile (`sandbox_apply`); and executes the command with the container
   library loaded, through `posix_spawn` with `POSIX_SPAWN_SETEXEC`, the one
   exec that takes a QoS clamp. A limit the user cannot set fails the start,
-  reported on a close-on-exec status pipe.
-- **Compiled profiles.** Compiling a profile's text takes libsandbox about
-  15 ms; applying bytecode takes the kernel about 35 µs. While the shim
+  reported on a close-on-exec status pipe. The main process leads its own
+  process group, or session with a TTY. Its output reaches the json-file
+  log through pipes, so the shim sees the exit at once even while a
+  descendant holds stdout.
+- **Environment.** A process gets the image's and container's variables,
+  `PATH` and `HOME` mapped into the root
+  ([the contract](#the-rooted-at-a-directory-not-at--contract)), and the
+  `SANDBOX_*` and `FWS_*` variables the library reads. With
+  `--init`, the engine links `fws-shim` at `/sbin/docker-init` in the root
+  and puts it before the command; run by that name it acts as tini.
+- **Compiled profiles.** Compiling a profile costs far more than applying
+  its bytecode ([performance](#performance)). While the shim
   starts, the engine renders the profile's text (`internal/seatbelt`) and
   compiles it with `sandbox_compile_string` (`libsystem.SandboxCompile`) to
   `profile.bin`, keyed by the SHA-256 of the text and `kern.osversion`, so
@@ -175,7 +168,7 @@ knobs, each enforced by a real mechanism or refused.
   process. Every exec gets the main process's host pid as `FWS_INIT`, as
   the main process does, and the library presents that process as pid 1.
 
-#### Supervising a container
+### Supervising a container
 
 - **Supervisor.** Each container runs under a shim, `fws-shim` in its
   supervisor role, in a session of its own (each stack's egress proxy is
@@ -190,21 +183,21 @@ knobs, each enforced by a real mechanism or refused.
   starts. With a limit set it samples the members every 100 ms, the
   kernel's default CFS period, and enforces:
   - `--memory`: the sum of the processes' physical footprints, which counts
-    compressed and swapped-out memory, so `--memory-swap` is accepted only equal to it;
-    past the limit the largest process is killed and the container reports
-    `OOMKilled`. The kernel also holds each program to the whole limit
-    through jetsam's fatal footprint limit (`posix_spawnattr_setjetsam_ext`),
-    which can be set only on a program being started or executed and
-    survives no fork or exec. So the spawn helper sets it on the command
-    and the anchor; the library sets it on each `posix_spawn` and runs each
-    `execve` as a `posix_spawn` with `POSIX_SPAWN_SETEXEC`, reading the
-    limit from the container's `memory.max`; and the anchor and
-    `docker-init`, Go programs the library does not load into, start
-    programs through `fws-shim`'s `fws-memexec` role. A process forked
-    without an exec is held by the shim's sum alone. `NOTE_EXIT_MEMORY`
-    marks a kill at the limit, which the shim counts as an OOM kill. No
-    process can change a running process's limit, so `docker update`
-    cannot raise a running container's memory limit.
+    compressed and swapped-out memory, so `--memory-swap` is accepted only
+    equal to it; past the limit the largest process is killed and the
+    container reports `OOMKilled`. The kernel also holds each program to the
+    whole limit through jetsam's fatal footprint limit
+    (`posix_spawnattr_setjetsam_ext`), which can be set only on a program
+    being started or executed and survives no fork or exec. So the spawn
+    helper sets it on the command and the anchor; the library sets it on each
+    `posix_spawn` and runs each `execve` as a `posix_spawn` with
+    `POSIX_SPAWN_SETEXEC`, reading the limit from the container's
+    `memory.max`; and the anchor and `docker-init`, Go programs the library
+    does not load into, start programs through `fws-shim`'s `memexec` role
+    (`fws-memexec`). A process forked without an exec is held by the shim's
+    sum alone. `NOTE_EXIT_MEMORY` marks a kill at the limit, which the shim
+    counts as an OOM kill. No process can change a running process's limit, so
+    `docker update` cannot raise a running container's memory limit.
   - `--cpus` / `--cpu-quota`: the processes' CPU time against the quota; a
     run over it stops them with `SIGSTOP` until the quota has paid it back,
     and the throttled periods and time show in `docker stats`.
@@ -248,26 +241,6 @@ knobs, each enforced by a real mechanism or refused.
   critical it pauses, one a step, the running container using the most of
   it (the shim's footprint, or bytes written), and resumes those it paused
   once it is normal, so their work waits instead of being lost.
-- **Live restore.** The shims and egress proxies are processes of their
-  own, so with `-live-restore` the engine stops without stopping its
-  containers and the next engine reconnects to the shims. Without it, an
-  engine stops its containers as it stops, and ends any a crashed engine
-  left running as it starts.
-- **Nested engines.** A privileged container gets an engine of its own, as
-  a `docker:dind` container runs dockerd (`internal/engine/nested.go`): an
-  `engine.Engine` with its state under the container's directory, a range
-  of the outer allocator's port blocks, and its API on a socket in the
-  outer run directory (`FWS_ENGINE`), which the container's `dockerd`
-  relays from the listeners its flags name. macOS refuses a second Seatbelt
-  profile to any sandboxed process (`TestSecondSandboxRefused`), so the
-  nested engine's containers are the outer engine's processes, each in a
-  sandbox of its own that denies the outermost engine's state. The nested
-  engine reads a bind mount's source through the container's root and
-  mounts, and publishes a port on the container's host port, or on the
-  Unix socket in its port directory. A container it runs on the host's
-  network, as a kubelet's static pods are, takes the privileged
-  container's network (`netOf`). The nested engine and its containers end
-  with the privileged container.
 - **Capabilities.** A container runs as the engine's unprivileged user, so
   Docker's default capabilities grant it nothing to give up: `--cap-drop` is
   accepted, and `--cap-add` beyond the default set is refused but for
@@ -276,7 +249,7 @@ knobs, each enforced by a real mechanism or refused.
   `--ulimit memlock` is accepted only as unlimited. `no-new-privileges`
   holds for every container.
 
-#### The container library
+### The container library
 
 Every container process loads `fwsroot` (`internal/pathmap/src/fwsroot.c`),
 injected by the spawn helper with `DYLD_INSERT_LIBRARIES` after it applied
@@ -290,7 +263,7 @@ loads it from `getenv`, and restores it, with the other `FWS_*` and
 `SANDBOX_*` variables, to a program that empties its environment before
 executing another. It presents `PATH` and `HOME` as the container's own and
 hands a program it starts the root's (`present_env`, `child_env`). Its
-networking is §6's.
+networking is [below](#networking-without-root-or-a-network-stack).
 
 - **Paths.** Mounts sit in the root as symlinks to their sources, listed in
   `FWS_MOUNTS`, so the library resolves a mount's destination straight to
@@ -359,60 +332,7 @@ networking is §6's.
   refuses, succeeds and never fires. `sendfile`, which the kernel refuses
   under a profile, becomes a copy.
 
-
-## 4. Image and root filesystem
-
-### Layout
-
-All state lives under one root, `~/.fws` by default (`fwsd -root`), resolved
-through symlinks at start-up because Seatbelt matches resolved paths.
-
-```
-~/.fws/
-  docker.sock                      # the Docker Engine, libpod and CRI APIs
-  alloc.json                       # per-stack port blocks and assignments
-  networks.json  volumes.json  pods.json
-  lib/                             # fwsroot and the spawn helper, built by clang
-  run/                             # per container <id12>: .sock (shim),
-                                   #   .anchor, .pids, .procs, .engine,
-                                   #   .p/ (port directory), <id12>/ (a
-                                   #   nested engine's run directory);
-                                   #   egress-<stack>.json/.key/.log
-  images/images.json               # image records: tags, config, manifest
-  images/oci/                      # an OCI image layout: oci-layout,
-                                   #   index.json, blobs/sha256/
-  images/layers/<diffid>/          # each layer, unpacked once, and
-  images/layers/<diffid>.json      #   its record: size, blobs read
-  images/roots/<config-digest>/    # each image's root, its layers laid over
-  images/builds/  images/load-*/   # builds' and loads' working directories
-  images/trash/                    # what the store is deleting
-  stacks/<stack>/network           # the stack's network file (FWS_NETWORK),
-                                   #   with .allow and .rates beside it
-  stacks/<stack>/c/<id12>/
-    r/                             # the container root: an APFS clone
-    init/                          # the root as create left it, for diff
-    config.json  exit.json  log.jsonl  # the record, the exit, the output
-    shim.json  shim.log            # the supervisor's configuration and log
-    profile.sb  profile.bin        # the profile's text and its bytecode
-    pids.max  memory.max  iopolicy # limits the container's processes read
-    pidns  shm                     # a shared PID namespace's file, the
-                                   #   shm ledger
-    born                           # when create finished cloning, by its
-                                   #   modification time, for diff and size
-    root.sparseimage               # the root's disk image (--storage-opt size)
-    engine/                        # a privileged container's nested engine
-  volumes/<name>/_data/            # named and anonymous volumes
-  staging/  trash/                 # container roots being cloned or deleted
-  buildcache/                      # the classic builder's step cache
-  buildkit/                        # BuildKit's content store, snapshots, metadata
-```
-
-Cloning and deleting a root takes as long as the image has files, so the
-engine clones a container's root into `staging/` (an image's root is
-staged in `images/roots/.stage-*`) and deletes from `trash/` without
-holding its lock, and moves a root in or out of place under the lock with a `rename`. At
-start-up it deletes, in the background, whatever an earlier engine left in
-either.
+## Image and root filesystem
 
 ### Images
 
@@ -478,37 +398,22 @@ An image's root, `images/roots/<digest>`, is made in two passes
 An image whose unpacking takes a second or more is logged with where the
 time went: `image <id> unpacked: blobs …, N of M layers unpacked …, merged
 …, usage …`, that is writing its blobs, unpacking the layers not yet
-cached, merging them and measuring the root. On create, the container gets
-an **APFS clone** of the image's root (`clonefile(2)`): copy-on-write,
-constant time, and near zero bytes until the container writes, with no
-union mount and no root.
-
-The path from an image's blobs to a container's root
-(`internal/image/store.go`, `layers.go`, `merge.go`):
-
-```mermaid
-flowchart LR
-  PULL["pull: blobs the store lacks, three at a time"] -->|"checked, then renamed"| OCI["images/oci/blobs/sha256"]
-  LOAD["load or an archive of -image-archives"] -->|"extracted to images/load-*"| VER["every blob verified"]
-  VER -->|"hard-linked"| OCI
-  OCI -->|"layers the cache lacks"| PAR["unpacked in parallel, checked against rootfs.diff_ids"]
-  PAR -->|"rename"| LAY["images/layers/DIFFID"]
-  LAY -->|"in order: clonefile of each subtree the tree lacks"| STG["images/roots/.stage-*"]
-  OCI -->|"in order: a layer with a hard link below, applied in place"| STG
-  STG -->|"rename"| ROOT["images/roots/CONFIG-DIGEST"]
-  ROOT -->|"clonefile into staging/, then rename"| CR["stacks/STACK/c/ID12/r"]
-  ROOT -->|"clonefile"| INIT["stacks/STACK/c/ID12/init"]
-```
+cached, merging them and measuring the root
+([ARCHITECTURE](ARCHITECTURE.md#image-pull-load-and-unpack) shows the
+path). On create, the container gets an **APFS clone** of the image's root
+(`clonefile(2)`): copy-on-write, constant time, and near zero bytes until
+the container writes, with no union mount and no root.
 
 Extraction keeps each entry's modification time and records what an
-unprivileged process cannot set (owner and mode, §3a), setting a file's
-mode and records through its open descriptor rather than its path. It
-skips device nodes (the host's `/dev` serves containers) and refuses
-entries that would land outside the root: it refuses a symbolic link among
-an entry's parents, and remembers the parents it has found to be
-directories, forgetting them when an entry or whiteout removes one. The layers the engine writes — `docker commit`,
-BuildKit's, `export` and `cp` — carry the recorded mode and owner, root
-where none is recorded, never the host's user.
+unprivileged process cannot set (owner and mode,
+[above](#the-container-library)), setting a file's mode and records
+through its open descriptor rather than its path. It skips device nodes
+(the host's `/dev` serves containers) and refuses entries that would land
+outside the root: it refuses a symbolic link among an entry's parents, and
+remembers the parents it has found to be directories, forgetting them when
+an entry or whiteout removes one. The layers the engine writes — `docker
+commit`, BuildKit's, `export` and `cp` — carry the recorded mode and
+owner, root where none is recorded, never the host's user.
 
 ### The "rooted at a directory, not at /" contract
 
@@ -516,7 +421,7 @@ A container's paths live under a root the engine names in `SANDBOX_ROOT`.
 The engine maps `PATH` and `HOME` (the user's home in the container's
 `/etc/passwd` where nothing names one) into the root for programs without
 the library; the library presents the container's own. An image's
-entrypoint MAY map other paths with `internal/sandboxenv.Path`. `argv[0]` is
+entrypoint can map other paths with `internal/sandboxenv.Path`. `argv[0]` is
 resolved inside the root.
 
 A mount — a named volume, an anonymous volume from the image's `VOLUME`, a
@@ -530,8 +435,7 @@ profile's `process-exec` allowance, and Docker's `ReadonlyPaths` and
 `MaskedPaths` become denials of writes, and of reads and writes, at the end
 of the profile.
 
-
-## 5. Per-stack resource assignment
+## Per-stack resource assignment
 
 A **stack** is one Compose project: the `com.docker.compose.project` label. A
 container without one is a stack of its own (`run-<id12>`).
@@ -550,8 +454,7 @@ container without one is a stack of its own (`run-<id12>`).
 Assignments persist in `alloc.json`, so a restarted engine hands out the same
 ports.
 
-
-## 6. Networking without root or a network stack
+## Networking without root or a network stack
 
 Seatbelt allows a container to bind its own host ports on loopback, to
 connect to those, its router and its stack's egress proxy, and to send UDP
@@ -593,41 +496,6 @@ container library's and the routers' work.
   `eth0` onwards, one per address on the container's networks; its routes
   are loopback's, a route to each IPv4 subnet on its interface, and a
   default route through the first interface's gateway.
-- **Routers.** Each shim runs its container's router on a port of the
-  stack's block (`internal/router`). A request is a byte naming its kind,
-  then what the kind names. The library connects to a member's address, or
-  a member's host port, through its own router with a `StreamRelay`
-  request carrying the router's relay key, which lies in the port
-  directory; the router carries it to the member's host port, or the
-  member's router for a port without one, only when the two share a
-  network or a link. Network membership is therefore enforced, not
-  presented. A connection to a port of the container's own without a host
-  port goes through its router too, which writes the client's address
-  before the stream, and the library reports it on `accept`. A UDP socket
-  on a port without a host port is a Unix datagram socket; the router
-  binds a flow port of the stack's block for it and relays datagrams with
-  a six-byte address header, which the library adds and strips.
-  Where the library sends a program's TCP `connect`
-  (`fwsroot.c`'s `routed`, `route` and `refused`; `router.go`'s `join`):
-
-  ```mermaid
-  flowchart TD
-    C["connect to address and port"] --> K{"what it names"}
-    K -->|"a member, by address or by host port"| RELAY["own router: StreamRelay with the relay key"]
-    K -->|"own port without a host port"| STREAM["own router: Stream"]
-    K -->|"own port with a host port"| HP["that host port on 127.0.0.1"]
-    K -->|"port 53 outside the machine"| DNS["own router: DNSStream"]
-    K -->|"any other loopback port"| SB["Seatbelt refuses: EPERM"]
-    K -->|"an address no member holds"| UNR["EHOSTUNREACH"]
-    SB -->|"the library reports"| REF["ECONNREFUSED"]
-    RELAY --> SEES{"network file: do the two share a network or a link?"}
-    SEES -->|"no"| REF
-    SEES -->|"yes, the port has a host port"| MHP["the member's host port"]
-    SEES -->|"yes, no host port"| MR["the member's router: Stream"]
-    MR --> SOCK["the listener's Unix socket in its port directory, client address first"]
-    STREAM --> SOCK
-  ```
-
 - **Networks.** User-defined networks decide which members a container
   resolves and reaches. Network mode `container:<id>` takes that
   container's network wholesale: ports, member address, network file, port
@@ -698,20 +566,78 @@ container library's and the routers' work.
   container with internet access, and refuses after 2 s without a reply.
   Any other echo fails with `ENETUNREACH`.
 
+### Routers
 
-## 7. The image catalog
+Each shim runs its container's router on a port of the stack's block
+(`internal/router`). A request is a byte naming its kind, then what the
+kind names; the answer is a byte, `Connected` or `Refused`:
 
-The catalog is built from nixpkgs for `aarch64-darwin` by
-`scripts/build-images.sh` and `cmd/fws-mkimage`, which relocates each Nix
-closure so it loads by relative paths and writes an OCI image with a layer
-per store path; `internal/catalog` lists it, for `fws catalog` and CI's
-publish check. The engine never substitutes one image name for another.
-[IMAGES](IMAGES.md) describes the catalog, and
-[IMAGE-AUTHORING](IMAGE-AUTHORING.md#how-a-catalog-image-is-built) its
-build.
+| Kind | Does |
+|---|---|
+| `Stream` | joins the connection to a listener of the container's own on a port without a host port: the Unix socket in its port directory, after the client's address |
+| `StreamRelay` | with the relay key from the port directory: carries the connection to a member that shares a network or a link with the container, at the member's host port or through the member's router |
+| `Flow`, `FlowRelay` | the UDP equivalents: a flow port for a port without a host port, or a relay port to a member's UDP port |
+| `Echo` | an ICMP echo to a host outside the machine, for a container with internet access |
+| `Resolve`, `DNSStream` | DNS: the stack's names, and others through the container's `resolv.conf` servers when it has internet access |
 
+The router checks membership in the stack's network file
+(`members.Sees`), so network membership is enforced, not presented. The
+library reports the client address a `Stream` carries on `accept`. A UDP
+socket on a port without a host port is a Unix datagram socket; the router
+binds a flow port of the stack's block for it and relays datagrams with a
+six-byte address header, which the library adds and strips.
 
-## 8. Docker Engine API surface
+Where the library sends a program's TCP `connect` (`fwsroot.c`'s
+`routed`, `route` and `refused`; `router.go`'s `join`):
+
+```mermaid
+flowchart TD
+  C["connect to address and port"] --> K{"what it names"}
+  K -->|"a member, by address or by host port"| RELAY["own router: StreamRelay with the relay key"]
+  K -->|"own port without a host port"| STREAM["own router: Stream"]
+  K -->|"own port with a host port"| HP["that host port on 127.0.0.1"]
+  K -->|"port 53 outside the machine"| DNS["own router: DNSStream"]
+  K -->|"any other loopback port"| SB["Seatbelt refuses: EPERM"]
+  K -->|"an address no member holds"| UNR["EHOSTUNREACH"]
+  SB -->|"the library reports"| REF["ECONNREFUSED"]
+  RELAY --> SEES{"network file: do the two share a network or a link?"}
+  SEES -->|"no"| REF
+  SEES -->|"yes, the port has a host port"| MHP["the member's host port"]
+  SEES -->|"yes, no host port"| MR["the member's router: Stream"]
+  MR --> SOCK["the listener's Unix socket in its port directory, client address first"]
+  STREAM --> SOCK
+```
+
+[ARCHITECTURE](ARCHITECTURE.md#a-tcp-connection-between-stack-members)
+shows the same connection as a sequence of processes.
+
+## Nested engines
+
+A privileged container gets an engine of its own, as a `docker:dind`
+container runs `dockerd` (`internal/engine/nested.go`): an `engine.Engine`
+with its state under the container's directory, four of the outer
+allocator's port blocks cut into blocks for 40 stacks, and its API on a
+socket in the outer run directory (`FWS_ENGINE`), which the container's
+`dockerd` relays from the listeners its flags name.
+
+- **No nested sandbox.** macOS refuses a second Seatbelt profile to any
+  sandboxed process (`TestSecondSandboxRefused`), so the nested engine's
+  containers are the outer engine's processes, each in a sandbox of its
+  own that denies the outermost engine's state.
+- **What it borrows** (`engine.Nested`): the outer container library; path
+  resolution, so a bind mount's source is read through the container's
+  root and mounts; port placement, so a port publishes on the container's
+  host port or the Unix socket in its port directory; dialling and
+  resolving on the container's networks; and the peer members of other
+  nodes ([Kubernetes](#kubernetes)).
+- **Host network.** A container it runs on the host's network, as a
+  kubelet's static pods are, takes the privileged container's network
+  (`netOf`).
+- **Lifetime.** The nested engine and its containers end with the
+  privileged container; with `-live-restore` the next outer engine
+  reopens it.
+
+## Docker Engine API surface
 
 Served on `unix://~/.fws/docker.sock` at API version 1.52 (minimum 1.24),
 with or without the `/v1.xx` prefix:
@@ -739,11 +665,11 @@ with or without the `/v1.xx` prefix:
   references can be repository@digest
 - Registries: `POST /auth` (`docker login`), `GET /distribution/{name}/json`
 - `POST /commit` (with `changes`, pausing by default)
-- Networks: `json`, `create`, `{id}`, `connect`, `disconnect`, `prune`, `DELETE`
-- Volumes: `json`, `create`, `{name}`, `prune`, `DELETE`
+- Networks: list, `create`, `{id}`, `connect`, `disconnect`, `prune`, `DELETE`
+- Volumes: list, `create`, `{name}`, `prune`, `DELETE`
 - Builds: `POST /build`, `POST /build/prune`, `POST /grpc`, `POST /session`
 - The engine's own: `GET` and `PUT /fws/networks/{name}/services`, a
-  network's virtual services (Kubernetes below)
+  network's virtual services ([Kubernetes](#kubernetes))
 
 Create writes the container's `/etc/hosts`, `/etc/hostname`,
 `/etc/resolv.conf`, `/proc` and mount points, and an `/etc/os-release`
@@ -770,8 +696,9 @@ nested engine; non-`bridge` network drivers; IPAM drivers other than the
 default; and SCTP publishing.
 
 `top` reads the host's process table through `ps`, as dockerd does, keeps
-the container's processes (§3a's members, but the exec anchor) and presents
-the host paths in their command columns as the container's
+the container's processes ([the supervisor's
+members](#supervising-a-container), but the exec anchor) and presents the
+host paths in their command columns as the container's
 (`procs.PresentPaths`). `stats` sums the same processes' CPU time;
 `system_cpu_usage` is the machine's CPU time elapsed since the engine
 started. Memory, CPU throttling, block I/O, network counts and the pids
@@ -872,10 +799,10 @@ Pods and Deployments.
   or kind's `10.244.0.0/16` until it sends one. The engine copies each
   container's output to the kubelet's log file in CRI's format, and serves
   exec, attach and port-forward streams on a loopback port.
-- **Nodes.** A kind node is a privileged container whose nested engine
-  (§3a) is its kubelet's runtime. The CRI reads the node's containerd
-  configuration, which kind patches (`internal/containerd`), at each pull
-  and pulls through the registry mirrors and hosts it names, dialling them
+- **Nodes.** A kind node is a privileged container whose [nested
+  engine](#nested-engines) is its kubelet's runtime. The CRI reads the
+  node's containerd configuration, which kind patches
+  (`internal/containerd`), at each pull and pulls through the registry mirrors and hosts it names, dialling them
   on the node's networks (`Engine.DialNode`); any other setting leaves the
   runtime not ready.
 - **Cross-node pods.** Nested engines in privileged containers that share a
@@ -908,64 +835,23 @@ Pods and Deployments.
   when it changes and every 30 s (`-resync`), so a restarted engine gets it
   back.
 
+## Performance
 
-## 9. Runtime launch sequence
+CI's macOS jobs run the benchmarks below on every push
+(`.github/workflows/ci.yml`, macOS 15 and 26); the figures are approximate
+and drift with the runner.
 
-On create: clone the image root, assign the stack's ports, realise the
-mounts, and record the container. On start:
+| What | Figure | Benchmark |
+|---|---|---|
+| A process start to `main`: native, with any library inserted (the loader loses its prebuilt launch), plus `fwsroot`'s interposing | about 3.4 ms, 7 ms, and 4 ms more, some 25 µs per interposed function | `BenchmarkStartCost` (`internal/pathmap`) |
+| `stat` and `open` of a file the container holds, through `fwsroot` | within about 1 µs of native | `BenchmarkCalls` (`internal/pathmap`) |
+| Compiling a profile's text; applying compiled bytecode | about 15 ms; about 35 µs | `BenchmarkCompile`, `BenchmarkApply` (`internal/seatbelt`) |
+| A container's main process start through the spawn helper, end to end | printed, no figure kept here | `BenchmarkStart`, `BenchmarkSpawn` (`internal/runtime`) |
 
-1. Render the Seatbelt profile's text from the container's grants and
-   compile it to `profile.bin` unless the bytecode of the same text is kept
-   (§3a), alongside step 4; the shim writes the text to `profile.sb`,
-   outside the root.
-2. Start the stack's egress proxy if it has internet access and none runs,
-   and, for a privileged container, open its nested engine and serve that
-   engine's API on the socket `FWS_ENGINE` names.
-3. Build the environment: image and container variables, `PATH` and `HOME`
-   mapped into the root, and the `SANDBOX_*` and `FWS_*` variables. With
-   `--init`, link `fws-shim` at `/sbin/docker-init` in the root and put it
-   before the command; run by that name it acts as tini.
-4. Start the container's shim (§3a), which binds the published host ports.
-5. The shim spawns the helper, which applies the limits and the profile,
-   starts the exec anchor, and executes `<root>/<argv0> …` with the
-   container library loaded, the main process leading its own process
-   group (or session, with a TTY). Output reaches the json-file log through
-   pipes, so the shim sees the exit at once even if a descendant still
-   holds stdout.
-6. When the main process exits, the shim kills the rest of the container,
-   drains the output for up to 2 s, records the exit, and tells the engine,
-   which applies the restart policy.
-
-[ARCHITECTURE](ARCHITECTURE.md#container-create-and-start) shows the same
-create and start as a sequence of the processes involved.
-
-A process start costs about 3.4 ms natively to reach `main`, 7 ms with any
-library inserted (the loader loses its prebuilt launch), and about 4 ms more
-for the functions `fwsroot.c` interposes, some 25 µs each, whichever they
-are (`BenchmarkStartCost`, on CI's macOS 26 runner).
-
-
-## 10. Go implementation
-
-The engine cross-compiles with `CGO_ENABLED=0`. What runs inside every
-container process start is C, which the engine compiles with clang on the
-Mac before its first container starts, into `lib/`: the container library
-(`internal/pathmap/src/fwsroot.c`) and the spawn helper
-(`internal/pathmap/src/spawn.c`). `clonefile` comes from
-`golang.org/x/sys/unix`, image handling from `go-containerregistry`, and the
-API types from `github.com/moby/moby/api`, so the JSON matches what Docker
-clients decode.
-
-[ARCHITECTURE](ARCHITECTURE.md#packages) lists every package and
-[ARCHITECTURE](ARCHITECTURE.md#components) what each component owns.
-
-
-## 11. Testing
-
-Every isolation property is proven by a test that tries to break it, on a
-macOS runner; no test skips for a missing tool. The Seatbelt and
-container-library packages run probes under the real sandbox, and the
-end-to-end suite drives the stock Docker CLI, Docker Compose, Podman,
-Testcontainers, kind and `crictl` against an engine of its own.
-[CONTRIBUTING](../CONTRIBUTING.md#test) lists every check CI runs and how
-to run each locally.
+Hence the compiled-profile cache and its compile overlapping the
+supervisor's start ([starting a process](#starting-a-process)), and the
+library reading a file's extended attributes only when it is marked
+`UF_NODUMP` ([owners and modes](#the-container-library)). `fwsd -debug`
+logs the time of each step of a container's create and start, and a slow
+load or unpack logs where its time went ([images](#images),
+[layers and roots](#layers-and-roots)).
