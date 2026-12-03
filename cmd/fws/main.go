@@ -15,7 +15,7 @@ import (
 	"github.com/e6qu/fun-with-sandboxes/internal/catalog"
 )
 
-const usage = `usage: fws catalog [-json] [-published] [KIND|NAME...]
+const usage = `usage: fws catalog [-json | -published] [KIND|NAME...]
 
 Lists the catalog's images, one line a name: its tags, kind and summary.
 -published prints where each tag is published instead; -json prints the
@@ -39,6 +39,9 @@ func run(args []string, out io.Writer) error {
 	published := fs.Bool("published", false, "print where each tag is published")
 	if err := fs.Parse(args[1:]); err != nil {
 		return fmt.Errorf("%v\n%s", err, usage)
+	}
+	if *asJSON && *published {
+		return fmt.Errorf("-json and -published do not combine\n%s", usage)
 	}
 	images := pick(fs.Args())
 	if len(images) == 0 {

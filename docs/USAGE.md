@@ -322,7 +322,7 @@ Alpine or Debian ([IMAGE-AUTHORING](IMAGE-AUTHORING.md)).
 ## The fws command
 
 ```
-fws catalog [-json] [-published] [KIND|NAME...]
+fws catalog [-json | -published] [KIND|NAME...]
 ```
 
 `fws catalog` lists the catalog's images. Arguments keep the images of
@@ -334,7 +334,7 @@ those kinds or names (with or without `fws/`); the kinds are `base`,
 |---|---|
 | none | `IMAGE TAGS KIND SUMMARY`, a row per image |
 | `-published` | a line per tag: its `fws/` name and where it is published, separated by a tab |
-| `-json` | the selected images as JSON: `name`, `tags`, `kind`, `summary`; it wins over `-published` |
+| `-json` | the selected images as JSON: `name`, `tags`, `kind`, `summary`; it does not combine with `-published` |
 
 ```bash
 fws catalog language
