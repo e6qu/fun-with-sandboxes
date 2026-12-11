@@ -208,6 +208,10 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   held the same way.
 - A tmpfs mount's directory took its destination with `/` made `_`, so
   `/a/b` and `/a_b` shared one; the destination is now escaped.
+- The nine new images filled the image build's runner disk, which
+  APFS reported as `EILSEQ` on reads and deletes, the runner's own log
+  included. The build now removes the Xcodes beside the selected one
+  first, and logs the room left every ten minutes.
 
 ## Investigations
 
