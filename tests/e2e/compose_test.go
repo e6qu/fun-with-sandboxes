@@ -251,7 +251,8 @@ func TestComposeWatch(t *testing.T) {
 
 // A service runs under the engine's init, in its own UTS namespace with a
 // domain name, with supplementary groups, a /dev/shm of the size it asks
-// for, and its post_start hook run.
+// for, its post_start hook run, and its deploy section's memory limit and
+// reservation held.
 func TestComposeServiceSettings(t *testing.T) {
 	p := newProject(t, "e2e-settings", map[string]string{
 		"compose.yaml": `services:
@@ -262,6 +263,12 @@ func TestComposeServiceSettings(t *testing.T) {
     domainname: example.com
     group_add: [nobody, "777"]
     shm_size: 4mb
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+        reservations:
+          memory: 64m
     command: ["python3", "-c", "import os, time; open('/tmp/ppid', 'w').write(str(os.getppid())); time.sleep(600)"]
     post_start:
       - command: ["python3", "-c", "open('/tmp/post_start', 'w').write('ran')"]
@@ -294,14 +301,26 @@ print("post_start", open("/tmp/post_start").read())`
 	}
 	var inspect []struct {
 		HostConfig struct {
-			Init    *bool
-			ShmSize int64
+			Init              *bool
+			ShmSize           int64
+			Memory            int64
+			MemoryReservation int64
 		}
 	}
 	id := strings.TrimSpace(p.must("ps", "-q", "app"))
 	if err := json.Unmarshal([]byte(mustDocker(t, "inspect", id)), &inspect); err != nil || len(inspect) != 1 ||
-		inspect[0].HostConfig.Init == nil || !*inspect[0].HostConfig.Init || inspect[0].HostConfig.ShmSize != 4<<20 {
+		inspect[0].HostConfig.Init == nil || !*inspect[0].HostConfig.Init || inspect[0].HostConfig.ShmSize != 4<<20 ||
+		inspect[0].HostConfig.Memory != 256<<20 || inspect[0].HostConfig.MemoryReservation != 64<<20 {
 		t.Errorf("inspect: %+v, %v", inspect, err)
+	}
+	// A running container's reservation changes, within its limit; the
+	// memory guard reads it each time it chooses a container to pause.
+	mustDocker(t, "update", "--memory-reservation", "128m", id)
+	if s := strings.TrimSpace(mustDocker(t, "inspect", "-f", "{{.HostConfig.MemoryReservation}}", id)); s != "134217728" {
+		t.Errorf("the reservation after an update reads %s", s)
+	}
+	if _, err := docker(t, "update", "--memory-reservation", "512m", id); err == nil || !strings.Contains(err.Error(), "Minimum memory limit can not be less than memory reservation limit") {
+		t.Errorf("a reservation past the limit: %v", err)
 	}
 	// Docker's default /dev/shm is 64 MiB.
 	out := mustDocker(t, "run", "--rm", "fws/python:3.14", "python3", "-c",

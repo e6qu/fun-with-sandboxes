@@ -14,7 +14,7 @@ import (
 func TestContainerLimits(t *testing.T) {
 	pids := int64(50)
 	l, s, err := containerLimits(container.Resources{
-		Memory: 64 << 20, MemorySwap: 64 << 20, NanoCPUs: 5e8, CPUShares: 256, PidsLimit: &pids, BlkioWeight: 50,
+		Memory: 64 << 20, MemorySwap: 64 << 20, MemoryReservation: 32 << 20, NanoCPUs: 5e8, CPUShares: 256, PidsLimit: &pids, BlkioWeight: 50,
 		Ulimits: []*container.Ulimit{{Name: "nofile", Soft: 100, Hard: 200}, {Name: "core", Soft: -1, Hard: -1}},
 	})
 	if err != nil {
@@ -104,7 +104,9 @@ func TestContainerLimitsRefuse(t *testing.T) {
 		"swap without memory":    {container.Resources{MemorySwap: 1 << 30}, false},
 		"swap below memory":      {container.Resources{Memory: 1 << 30, MemorySwap: 1 << 29}, false},
 		"swap beyond memory":     {container.Resources{Memory: 1 << 29, MemorySwap: 1 << 30}, true},
-		"reservation":            {container.Resources{MemoryReservation: 1 << 29}, true},
+		"reservation below 6MB":  {container.Resources{MemoryReservation: 1 << 20}, false},
+		"reservation over limit": {container.Resources{Memory: 1 << 29, MemoryReservation: 1 << 30}, false},
+		"negative reservation":   {container.Resources{MemoryReservation: -1}, false},
 		"swappiness":             {container.Resources{MemorySwappiness: &swappy}, true},
 		"oom killer off":         {container.Resources{OomKillDisable: &yes}, true},
 		"nano CPUs and quota":    {container.Resources{NanoCPUs: 1e9, CPUQuota: 50000}, false},

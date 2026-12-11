@@ -1,0 +1,45 @@
+// The container's egress proxy for Gradle's downloads, applied to every
+// build from GRADLE_HOME/init.d. A container reaches the internet only
+// through its stack's egress proxy, which fws names in HTTPS_PROXY and
+// HTTP_PROXY, and the JVM reads no proxy from the environment; Gradle reads
+// the JVM's proxy properties as it resolves dependencies and plugins. A
+// property the build sets itself, as -D or a gradle.properties systemProp,
+// is kept.
+def fwsEnv = { String name -> System.getenv(name) ?: System.getenv(name.toLowerCase()) }
+def fwsSet = { String key, String value ->
+    if (value != null && System.getProperty(key) == null) {
+        System.setProperty(key, value)
+    }
+}
+def fwsDecode = { String s -> s == null ? null : URLDecoder.decode(s, 'UTF-8') }
+['https': 'HTTPS_PROXY', 'http': 'HTTP_PROXY'].each { scheme, variable ->
+    def value = fwsEnv(variable)
+    if (!value) {
+        return
+    }
+    def uri = new URI(value)
+    if (!uri.host || uri.port < 0) {
+        return
+    }
+    fwsSet("${scheme}.proxyHost", uri.host.replaceAll(/^\[|\]$/, ''))
+    fwsSet("${scheme}.proxyPort", String.valueOf(uri.port))
+    if (uri.rawUserInfo) {
+        def parts = uri.rawUserInfo.split(':', 2)
+        fwsSet("${scheme}.proxyUser", fwsDecode(parts[0]))
+        fwsSet("${scheme}.proxyPassword", fwsDecode(parts.length > 1 ? parts[1] : ''))
+    }
+}
+// NO_PROXY's names and prefixes as the JVM's nonProxyHosts, which HTTPS
+// shares with HTTP: a domain's leading dot as a wildcard, and an IPv4
+// prefix of whole octets as the octets before a wildcard.
+def fwsNoProxy = fwsEnv('NO_PROXY')
+if (fwsNoProxy) {
+    def hosts = fwsNoProxy.split(',').collect { it.trim() }.findAll { it }.collect { h ->
+        def m = h =~ /^(\d+)\.(\d+)\.(\d+)\.(\d+)\/(8|16|24)$/
+        if (m.matches()) {
+            return (1..m.group(5).toInteger().intdiv(8)).collect { m.group(it) }.join('.') + '.*'
+        }
+        h.startsWith('.') ? '*' + h : h
+    }
+    fwsSet('http.nonProxyHosts', hosts.join('|'))
+}

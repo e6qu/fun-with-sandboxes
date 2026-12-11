@@ -381,8 +381,8 @@ func TestDockerRun(t *testing.T) {
 	if strings.TrimSpace(out) != "hello from a sandbox" {
 		t.Fatalf("docker run output %q", out)
 	}
-	if _, err := docker(t, "run", "--rm", "--memory", "64m", "--memory-reservation", "32m", "fws/toolbox:1", "echo"); err == nil || !strings.Contains(err.Error(), "memory reservations are not supported") {
-		t.Fatalf("memory reservation: %v", err)
+	if _, err := docker(t, "run", "--rm", "--memory", "64m", "--memory-reservation", "128m", "fws/toolbox:1", "echo"); err == nil || !strings.Contains(err.Error(), "Minimum memory limit can not be less than memory reservation limit") {
+		t.Fatalf("a memory reservation over the limit: %v", err)
 	}
 	if _, err := docker(t, "run", "--rm", "--network", "host", "fws/toolbox:1", "echo"); err == nil || !strings.Contains(err.Error(), "not supported") {
 		t.Fatalf("host network: %v", err)

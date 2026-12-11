@@ -45,6 +45,10 @@ Each row links to the image's reference section.
 | [`fws/node:22`, `fws/node:24`, `fws/node:26`](#fwsnode) | `node` | `node`, `npm`, `npx`; on 22 and 24 `corepack` and Yarn 1; clang, the macOS SDK, `make` and `python3` for native addons |
 | [`fws/bun:1`](#fwsbun) | `oven/bun:1` (1.4.5) | `bun`, `bunx`, and `bun` as `node` |
 | [`fws/rust:1.100`](#fwsrust) | `rust:1.100` (1.100.0) | `rustc`, `cargo`, `rustfmt`, `clippy`, clang for linking and the cc crate; no rustup |
+| [`fws/golang:1.27`, `fws/golang:1.26`](#fwsgolang) | `golang:1.27`, `golang:1.26` (1.27.5, 1.26.12) | the Go project's macOS build, and clang for cgo |
+| [`fws/eclipse-temurin:17`, `fws/eclipse-temurin:21`, `fws/eclipse-temurin:25`](#fwseclipse-temurin) | `eclipse-temurin:17`, `:21`, `:25` (17.0.21.1, 21.0.13.1, 25.0.5.1) | Adoptium's own macOS build of the JDK |
+| [`fws/maven:3-eclipse-temurin-21`, `fws/maven:3-eclipse-temurin-25`](#fwsmaven) | `maven:3-eclipse-temurin-21`, `-25` (3.10.3) | Maven on `fws/eclipse-temurin`'s JDK |
+| [`fws/gradle:9-jdk21`, `fws/gradle:9-jdk25`](#fwsgradle) | `gradle:9-jdk21`, `9-jdk25` (9.9.4) | Gradle on `fws/eclipse-temurin`'s JDK |
 | [`fws/lambda/python:3.11`, `fws/lambda/python:3.12`, `fws/lambda/python:3.13`, `fws/lambda/python:3.14`, `fws/lambda/nodejs:22`, `fws/lambda/nodejs:24`, `fws/lambda/java:17`](#fwslambdapython-fwslambdanodejs-fwslambdajava) | AWS's Lambda base images | a runtime under AWS's Runtime Interface Emulator, invoked at `POST /2015-03-31/functions/function/invocations` on 8080 |
 | [`fws/playwright:1.65`](#fwsplaywright) | Microsoft's Playwright image | Node.js 24, `playwright` and `@playwright/test` 1.65.1, Chromium's headless shell, Firefox, ffmpeg |
 | [`fws/postgres:16`, `fws/postgres:18`](#fwspostgres) | `postgres:16`, `postgres:18` | PostgreSQL |
@@ -97,6 +101,10 @@ means the config sets no entrypoint or no command.
 | node | · `node`, in `/app` | | | `node` 1000:1000 `/home/node` | |
 | bun | · `bun`, in `/app` | | | `bun` 1000:1000 `/home/bun` | |
 | rust | · `bash` | | | | |
+| golang | · `bash`, in `/go` | | | | |
+| eclipse-temurin | · `jshell` | | | | |
+| maven | · `mvn` | | | | |
+| gradle | · `gradle`, in `/home/gradle` | | | `gradle` 1000:1000 `/home/gradle` | |
 | lambda/* | `/lambda-entrypoint` · `app.handler`, `index.handler`, `example.App::handleRequest`; in `/var/task` | 8080, 9001 | | `sbx_user1051` 993:990 `/home/sbx_user1051` | TCP to 8080 |
 | playwright | `/entry` · `node`, in `/app` | | | `pwuser` 1000:1000 `/home/pwuser` | |
 | postgres | `/entry` · `postgres` | 5432 | `/var/lib/postgresql/data` | `postgres` 999:999 `/var/lib/postgresql`, server | `pg_isready` |
@@ -150,7 +158,8 @@ means the config sets no entrypoint or no command.
   the table, each with `/bin/sh` as its shell.
 - **Users.** Each user's home exists, owned by that user, but
   `/nonexistent`; root's `/root` exists only in `fws/base`, `fws/busybox`,
-  `fws/node`, `fws/bun` and `fws/rust`. An entry program drops to its
+  `fws/node`, `fws/bun`, `fws/rust`, `fws/golang`, `fws/eclipse-temurin`,
+  `fws/maven` and `fws/gradle`. An entry program drops to its
   server's user only when the container starts as root, giving that user
   its data directories, so `--user` takes precedence. Users are presented,
   not enforced: every process runs as the engine's user.
@@ -256,6 +265,73 @@ No entry program.
 - **Differs:** no rustup and no `RUSTUP_HOME`: the toolchain is for
   `aarch64-apple-darwin` alone, `rustup` commands and other targets are
   absent, and a `rust-toolchain.toml` goes unread.
+
+### fws/golang
+
+No entry program.
+
+- **Env:** `PATH` led by `/go/bin` and `/usr/local/go/bin`, then
+  Debian's; `GOPATH=/go`, `GOTOOLCHAIN=local`, `GOLANG_VERSION`, the
+  three CA variables, and `SDKROOT` at the macOS SDK. `go` fetches
+  modules through the egress proxy, which it finds in `HTTPS_PROXY`.
+- **Contents:** the Go project's own macOS build at `/usr/local/go`; the
+  C toolchain `fws/node` has, which cgo compiles and links with; `fws/base`'s
+  commands; the CA bundle.
+- **Differs:** `GOOS` is `darwin`, so a binary it builds runs in a
+  darwin image (`fws/base` to run one with a shell, or any catalog image)
+  and not in a Linux one; cross-compiling to Linux with `GOOS=linux
+  CGO_ENABLED=0` works, but the result runs in no fws container.
+  `go env GOROOT` names the release's store path, which `/usr/local/go`
+  links to.
+
+### fws/eclipse-temurin
+
+No entry program.
+
+- **Env:** `JAVA_HOME=/opt/java/openjdk`, `PATH` led by its `bin`, then
+  Debian's; `JAVA_VERSION`, `LANG`, `LANGUAGE` and `LC_ALL` as upstream;
+  the three CA variables.
+- **Contents:** Adoptium's own macOS build of the JDK, signed as Adoptium
+  signs it, at `/opt/java/openjdk`; `fws/base`'s commands; the CA bundle.
+- **Differs:** no `__cacert_entrypoint.sh`, so `USE_SYSTEM_CA_CERTS` does
+  nothing: the JDK trusts its own `cacerts`. The JVM reads no proxy from
+  the environment, so a Java program reaches the internet only when told
+  where the egress proxy is (`-Dhttps.proxyHost=127.0.0.1
+  -Dhttps.proxyPort=<port of HTTPS_PROXY>`); `fws/maven` and `fws/gradle`
+  tell their tools. The JDK's programs are signed with the hardened
+  runtime, so a container re-signs each ad hoc as it first runs it
+  ([LIMITATIONS](../LIMITATIONS.md#isolation)).
+
+### fws/maven
+
+No entry program.
+
+- **Env:** `fws/eclipse-temurin`'s, and `MAVEN_HOME=/usr/share/maven`.
+- **Contents:** `fws/eclipse-temurin`'s; Apache's Maven distribution at
+  `/usr/share/maven`, with `mvn` in `/usr/bin`; `/etc/mavenrc`, which
+  `mvn` sources (unless `MAVEN_SKIP_RC` is set) and which hands Maven the
+  egress proxy from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`: Maven's
+  global settings with the proxy added as the first active one, written
+  under `TMPDIR` and passed as `--global-settings`. A command line that
+  names global settings keeps its own.
+- **Differs:** no `mvn-entrypoint.sh`, so nothing copies
+  `/usr/share/maven/ref` into `~/.m2`; `MAVEN_CONFIG` is unset.
+
+### fws/gradle
+
+No entry program.
+
+- **Env:** `fws/eclipse-temurin`'s, `GRADLE_HOME=/opt/gradle` and
+  `GRADLE_VERSION`.
+- **Contents:** `fws/eclipse-temurin`'s; Gradle's distribution at
+  `/opt/gradle`, with `gradle` in `/usr/bin`, and in its `init.d` an init
+  script that hands every build the egress proxy from `HTTPS_PROXY`,
+  `HTTP_PROXY` and `NO_PROXY` as the JVM's proxy properties, keeping any
+  the build sets itself; the `gradle` user.
+- **Differs:** `/home/gradle/.gradle` is not a volume. A project's
+  `gradlew` downloads its distribution before any init script runs, so it
+  reaches the internet only with the proxy in its `gradle.properties`
+  (`systemProp.https.proxyHost`, `systemProp.https.proxyPort`).
 
 ### fws/lambda/python, fws/lambda/nodejs, fws/lambda/java
 

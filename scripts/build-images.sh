@@ -626,6 +626,58 @@ mkimage "${acct[@]}" -spec images/rust/image.json -closure "$build/rust.closure"
   -file "/bin/tar=$build/tar" -link /usr/bin/env=../../bin/env \
   -file "/etc/ssl/certs/ca-certificates.crt=$cacert/etc/ssl/certs/ca-bundle.crt" -link /etc/ssl/cert.pem=certs/ca-certificates.crt -out "$out/rust.tar"
 
+# Go as its official image lays it out: the Go project's release
+# (images/golang) at /usr/local/go, GOPATH at /go, the C toolchain above,
+# which cgo compiles and links with, and fws/base's commands and CA bundle,
+# which go get's git reads. Each minor release the Go project supports gets
+# a tag.
+for v in 1.27 1.26; do
+  go_dist=$(output_with go -f images/golang/go.nix --argstr nixpkgs "$nixpkgs" --argstr minor "$v")
+  closure "$go_dist" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" > "$build/golang$v.closure"
+  go_args=()
+  for p in "${base_pkgs[@]}"; do go_args+=(-pkg "$p"); done
+  accounts golang
+  mkimage "${acct[@]}" -spec images/golang/image.json -tag "fws/golang:$v" -closure "$build/golang$v.closure" \
+    "${go_args[@]}" "${toolchain_args[@]}" -env "GOLANG_VERSION=$(basename "$go_dist" | sed 's/^[^-]*-go-//')" \
+    -link "/usr/local/go=../..$go_dist/go" -file "/bin/tar=$build/tar" -link /usr/bin/env=../../bin/env \
+    -file "/etc/ssl/certs/ca-certificates.crt=$cacert/etc/ssl/certs/ca-bundle.crt" -link /etc/ssl/cert.pem=certs/ca-certificates.crt -out "$out/golang-$v.tar"
+done
+
+# Java as the eclipse-temurin, maven and gradle images lay it out:
+# Adoptium's JDK (images/eclipse-temurin) at /opt/java/openjdk, with
+# fws/base's commands and CA bundle; Maven (images/maven) at
+# /usr/share/maven, given the container's egress proxy by /etc/mavenrc;
+# Gradle (images/gradle) at /opt/gradle, given it by an init script, and
+# its user. The JVM reads no proxy from the environment, so both tools
+# get it from the variables fws sets.
+maven=$(output_with mvn -f images/maven/maven.nix --argstr nixpkgs "$nixpkgs")
+gradle=$(output_with gradle -f images/gradle/gradle.nix --argstr nixpkgs "$nixpkgs")
+java_args=()
+for p in "${base_pkgs[@]}"; do java_args+=(-pkg "$p"); done
+java_args+=(-file "/bin/tar=$build/tar" -link /usr/bin/env=../../bin/env
+  -file "/etc/ssl/certs/ca-certificates.crt=$cacert/etc/ssl/certs/ca-bundle.crt" -link /etc/ssl/cert.pem=certs/ca-certificates.crt)
+for v in 17 21 25; do
+  jdk=$(output_with java -f images/eclipse-temurin/temurin.nix --argstr nixpkgs "$nixpkgs" --argstr major "$v")
+  # The release's tag, as Adoptium names it (jdk-21.0.13.1+2), from the
+  # store path's version (21.0.13.1_2).
+  jdk_args=(-env "JAVA_VERSION=jdk-$(basename "$jdk" | sed 's/^[^-]*-temurin-jdk-//; s/_/+/')" -link "/opt/java/openjdk=../..$jdk")
+  closure "$jdk" "${base_pkgs[@]}" > "$build/temurin$v.closure"
+  accounts eclipse-temurin
+  mkimage "${acct[@]}" -spec images/eclipse-temurin/image.json -tag "fws/eclipse-temurin:$v" -closure "$build/temurin$v.closure" \
+    "${java_args[@]}" "${jdk_args[@]}" -out "$out/eclipse-temurin-$v.tar"
+  if [ "$v" -lt 21 ]; then continue; fi
+  closure "$jdk" "$maven" "${base_pkgs[@]}" > "$build/maven$v.closure"
+  accounts maven
+  mkimage "${acct[@]}" -spec images/maven/image.json -tag "fws/maven:3-eclipse-temurin-$v" -closure "$build/maven$v.closure" \
+    "${java_args[@]}" "${jdk_args[@]}" -link "/usr/share/maven=../..$maven/share/maven" -link /usr/bin/mvn=../share/maven/bin/mvn \
+    -file /etc/mavenrc=images/maven/mavenrc -out "$out/maven-$v.tar"
+  closure "$jdk" "$gradle" "${base_pkgs[@]}" > "$build/gradle$v.closure"
+  accounts gradle gradle 1000 1000 /home/gradle
+  mkimage "${acct[@]}" -spec images/gradle/image.json -tag "fws/gradle:9-jdk$v" -closure "$build/gradle$v.closure" \
+    "${java_args[@]}" "${jdk_args[@]}" -link "/opt/gradle=..$gradle/share/gradle" -link /usr/bin/gradle=../../opt/gradle/bin/gradle \
+    -out "$out/gradle-$v.tar"
+done
+
 gitea=$(cat_with gitea gitea)
 gitea_data=$(cat_out gitea.data)
 git=$(pkg_with git git)

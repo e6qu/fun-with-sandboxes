@@ -40,6 +40,7 @@ TestEtcd 7
 TestExecDetachKeys 4
 TestExecSignalsTheContainersProcesses 2
 TestGitea 11
+TestGoToolchain 200
 TestHealthStartInterval 7
 TestHostUTSNamespace 1
 TestHostsResolve 3
@@ -48,6 +49,7 @@ TestIPv6Networks 39
 TestImageLifecycle 8
 TestImageMount 1
 TestInfluxDB 4
+TestJavaToolchain 420
 TestK3sModule 65
 TestKafka 26
 TestKafkaOnANetwork 36
