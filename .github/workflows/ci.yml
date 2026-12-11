@@ -142,6 +142,12 @@ jobs:
       - name: Network.framework experiment
         if: ${{ !cancelled() }}
         run: go test -v -count=1 -run TestNetworkFrameworkExperiment ./internal/pathmap
+      # Whether an unprivileged process can mount a RAM disk of a fixed
+      # size at a directory, and what each step costs
+      # (TestRAMDiskExperiment), printed even when an earlier step failed.
+      - name: RAM disk experiment
+        if: ${{ !cancelled() }}
+        run: go test -v -count=1 -run TestRAMDiskExperiment ./internal/engine
       # What a container's processes pay for each system call the path
       # library interposes, beside the same call made natively.
       - name: system calls through the path library
