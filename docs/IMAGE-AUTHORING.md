@@ -396,7 +396,9 @@ flowchart TD
 4. **Images with their own expressions** pin their releases where the
    [pins table](#nix-expressions-and-pinned-releases) says: MySQL and
    MariaDB, Kubernetes (with the kind node's tag and crictl's module
-   version), etcd, Rust (with `RUST_VERSION` in its spec), ClickHouse's
+   version), etcd, Rust (with `RUST_VERSION` in its spec), Go (with
+   `GOLANG_VERSION` in its spec), Temurin, Maven and Gradle (with
+   `GRADLE_VERSION` in its spec), ClickHouse's
    and OpenSearch's image files, and Playwright, whose `BROWSERS` MUST
    name the revisions that release's `browsers.json` names.
 
@@ -694,6 +696,9 @@ Every package is pinned, so a rebuild makes the same images:
 | `images/kubernetes/*.nix` | Kubernetes (`version`, `KUBE_GIT_COMMIT`), the darwin-patched kubelet (`kubelet-darwin.patch`), go-runner and pause (`version`) |
 | `images/etcd/etcd.nix` | etcd's `version`, source `hash` and the three `vendorHashes` |
 | `images/rust/rust.nix` | Rust's `version`, its release `date` and each component's digest from the release's channel manifest |
+| `images/golang/go.nix` | each Go minor release's newest `version` and the `sha256` go.dev publishes for its macOS archive |
+| `images/eclipse-temurin/temurin.nix` | each JDK line's newest Temurin release (`tag`, `file`) and the `sha256` Adoptium publishes for it |
+| `images/maven/maven.nix`, `images/gradle/gradle.nix` | Maven's and Gradle's `version` and the digest Apache and Gradle publish |
 | `images/clickhouse/docker.nix`, `images/opensearch/docker.nix` | the official images' own files (entrypoint scripts, configuration) at the release, and OpenSearch's minimal distribution and security plugin |
 | `images/node/yarn.nix` | Yarn 1 without a Node.js of its own, for `fws/node:22` and `:24` |
 | `scripts/build-images.sh` | Playwright (`pw_version`, and each browser's revision and digest under `BROWSERS`), the Lambda Java runtime's jars and digests under `JARS`, Ryuk's commit (`ryuk_commit`), crictl's module version, and the Python, Node.js and Lambda releases its loops build |

@@ -44,7 +44,8 @@ darwin base images (`fws/base`, the language and service images), and
 
 ## Status
 
-The roadmap is finished; its last steps were enforced isolation
+The first roadmap, the engine itself, is finished; its last steps were
+enforced isolation
 ([#84](https://github.com/e6qu/fun-with-sandboxes/pull/84)), the limits
 macOS can enforce
 ([#85](https://github.com/e6qu/fun-with-sandboxes/pull/85)), and networks,
@@ -54,7 +55,7 @@ images and the CLI
 - CI runs every client the [README](README.md#what-drives-it) lists
   against the engine on macOS 15, and the engine's own tests on macOS 15
   and 26.
-- The catalog holds 46 darwin images at 57 tags, published to
+- The catalog holds 50 darwin images at 66 tags, published to
   `ghcr.io/e6qu/fws-*` ([IMAGES](docs/IMAGES.md)); Kubernetes is at 1.37.2.
 - The kernel enforces a container's file access, TCP connections, process
   listing and POSIX IPC (Seatbelt) and its memory, CPU and pids limits
@@ -65,14 +66,35 @@ images and the CLI
   [LIMITATIONS](LIMITATIONS.md) lists what is presented without being
   enforced.
 
-The work from here is correctness and upkeep: the static checks CI runs
-MUST stay clean, every bug found MUST be fixed where it is found, and the
-end-to-end tests keep compatibility with Compose, Testcontainers, Podman,
-Kubernetes, kind and k3s.
+## Roadmap: what real projects write
+
+The engine serves every client it set out to serve. What stops a project
+from using fws now is what its Compose files, Dockerfiles and tests ask
+for: an image the catalog lacks to build `FROM`, or an option the engine
+refuses. The second roadmap closes those gaps, found by running what
+projects write rather than by guessing:
+
+1. **The toolchains projects build with.** Go (`fws/golang`) and Java
+   (`fws/eclipse-temurin`, `fws/maven`, `fws/gradle`) beside Python,
+   Node.js, Bun and Rust; then Ruby and .NET, which have macOS builds.
+2. **Options honoured rather than refused** where macOS can hold them:
+   memory reservations, held by the memory guard; tmpfs sizes.
+3. **A corpus of Compose files**: well-known projects' Compose files with
+   their images swapped for the catalog's, brought up and down in CI. Each
+   refusal they meet is honoured, or documented in
+   [LIMITATIONS](LIMITATIONS.md) with its reason.
+4. **Dev containers for each toolchain**, as the Node.js and Rust ones are
+   tested.
+
+Throughout, the static checks CI runs MUST stay clean, every bug found
+MUST be fixed where it is found, and the end-to-end tests keep
+compatibility with Compose, Testcontainers, Podman, Kubernetes, kind and
+k3s.
 
 ## Upkeep
 
 The catalog, Kubernetes, etcd and kind SHOULD be at their newest upstream
-releases, updated at any time. An update takes the newest release; where
-nixpkgs lags, the release is built here
+releases, updated at any time. Version updates
+MUST NOT go ahead of the roadmap's gaps. An update takes the newest
+release; where nixpkgs lags, the release is built here
 ([IMAGE-AUTHORING](docs/IMAGE-AUTHORING.md#update-an-image-to-a-new-upstream-release)).

@@ -56,8 +56,8 @@ func TestDouble(t *testing.T) {
 // The Go images build what the official images build: go fetches a
 // module through the egress proxy, vets, tests and runs a program that
 // compiles C with cgo, with debug info that go's linker gathers with the
-// image's tools; and a Dockerfile FROM them builds a binary that a second
-// stage copies into fws/base.
+// image's tools; and a Dockerfile FROM them builds a binary, with Go's build
+// cache in a cache mount, that a second stage copies into fws/base.
 func TestGoToolchain(t *testing.T) {
 	for v, release := range map[string]string{"1.27": "go1.27.5", "1.26": "go1.26.12"} {
 		t.Run(v, func(t *testing.T) {
@@ -78,7 +78,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN go build -o /out/hello .
+RUN --mount=type=cache,target=/root/Library/Caches/go-build test "$(go env GOCACHE)" = /root/Library/Caches/go-build && \
+  go build -o /out/hello . && test -n "$(ls /root/Library/Caches/go-build)"
 FROM fws/base:1
 COPY --from=build /out/hello /usr/local/bin/hello
 CMD ["hello"]
