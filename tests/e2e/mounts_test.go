@@ -62,9 +62,9 @@ func TestTmpfsVolume(t *testing.T) {
 	}
 }
 
-// A tmpfs mount or volume of a size holds its writes to it: past it a
-// write fails with ENOSPC. It starts empty at each start, and its disk
-// image is detached as its container is removed.
+// A tmpfs mount, volume or BuildKit RUN mount of a size holds its writes
+// to it: past it a write fails with ENOSPC. It starts empty at each start,
+// and its disk image is detached as its container is removed.
 func TestTmpfsSize(t *testing.T) {
 	// fill writes 4 MiB, which fits in 8, then 6 more, which do not.
 	const fill = `df -k /t; dd if=/dev/zero of=/t/a bs=1048576 count=4 2>/dev/null && ` +
@@ -111,6 +111,20 @@ func TestTmpfsSize(t *testing.T) {
 	mustDocker(t, "rm", "-f", name)
 	if attached() {
 		t.Error("the sized tmpfs's disk image is still attached after its container was removed")
+	}
+
+	// BuildKit's RUN --mount=type=tmpfs holds its size as well.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM fws/busybox:1\n"+
+		"RUN --mount=type=tmpfs,target=/t,size=8m sh -c '"+fill+" > /result'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("docker", "buildx", "build", "--no-cache", "--progress", "plain", "--load", "-t", "e2e/tmpfs-size:1", dir).CombinedOutput(); err != nil {
+		t.Fatalf("docker buildx build: %v\n%s", err, out)
+	}
+	defer docker(t, "rmi", "e2e/tmpfs-size:1")
+	if out := mustDocker(t, "run", "--rm", "e2e/tmpfs-size:1", "sh", "-c", "tail -n 1 /result; ls /t 2>/dev/null; true"); out != "full\n" {
+		t.Errorf("RUN --mount=type=tmpfs,size=8m: %q, want 4MiB written, 6MiB more refused and nothing left in the image", out)
 	}
 
 	if _, err := docker(t, "run", "--rm", "--tmpfs", "/t:size=8m,nr_inodes=1k", "fws/busybox:1", "true"); err == nil || !strings.Contains(err.Error(), "no inode count") {

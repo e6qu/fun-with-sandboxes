@@ -22,6 +22,7 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 
+	"github.com/e6qu/fun-with-sandboxes/internal/diskimage"
 	"github.com/e6qu/fun-with-sandboxes/internal/egress"
 	"github.com/e6qu/fun-with-sandboxes/internal/identity"
 	"github.com/e6qu/fun-with-sandboxes/internal/image"
@@ -2352,7 +2353,7 @@ func (e *Engine) Remove(ref string, opts RemoveOptions) error {
 	}
 	c.logs.close()
 	if _, err := os.Stat(quotaImage(c.dir)); err == nil {
-		if err := detachQuotaRoot(c.root()); err != nil && mounted(c.dir, c.root()) {
+		if err := detachQuotaRoot(c.root()); err != nil && diskimage.Mounted(c.dir, c.root()) {
 			return err
 		}
 	}
@@ -2552,7 +2553,7 @@ func tmpfsSize(v string) (int64, error) {
 // whose free space is the size.
 func makeTmpfs(m mountRec) error {
 	if m.Size > 0 {
-		if err := freshSizedVolume(tmpfsImage(m.Source), m.Source, "fws-tmpfs", m.Size); err != nil {
+		if err := diskimage.FreshSized(tmpfsImage(m.Source), m.Source, "fws-tmpfs", m.Size); err != nil {
 			return fmt.Errorf("make the tmpfs at %s: %v", m.Destination, err)
 		}
 	} else if err := os.MkdirAll(m.Source, 0o700); err != nil {
@@ -2585,10 +2586,10 @@ func tmpfsImage(source string) string { return source + ".sparseimage" }
 // detachTmpfs detaches the disk image of tmpfs mount m, where it has one
 // attached.
 func detachTmpfs(m mountRec) error {
-	if m.Type != mount.TypeTmpfs || m.Size == 0 || !mountedAt(m.Source) {
+	if m.Type != mount.TypeTmpfs || m.Size == 0 || !diskimage.MountedAt(m.Source) {
 		return nil
 	}
-	return detachDiskImage(m.Source)
+	return diskimage.Detach(m.Source)
 }
 
 // checkMAC refuses a MAC address a client sets: the engine gives each

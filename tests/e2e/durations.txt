@@ -116,7 +116,7 @@ TestTestcontainersNode 120
 TestTestcontainersPython 60
 TestTestcontainersReaper 17
 TestTestcontainersRust 300
-TestTmpfsSize 15
+TestTmpfsSize 25
 TestTmpfsVolume 2
 TestTopAndStats 5
 TestToxiproxy 3

@@ -733,7 +733,8 @@ Linux-specific:
   it adds, when BuildKit first asks.
 - **Executor.** Each process runs under a Seatbelt profile confined to its
   root snapshot and mounts. BuildKit's mounts (cache, bind, secret, tmpfs)
-  are symlinks at their destinations for the run only. Network is the
+  are symlinks at their destinations for the run only; a tmpfs of a `size`
+  is a disk image's volume, as a container's is. Network is the
   build's egress proxy, or none. Container uid and gid 0 map to the
   engine's user, as in rootless BuildKit.
 - **Images.** `FROM` resolves the engine's images first. The `moby`

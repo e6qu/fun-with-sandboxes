@@ -13,6 +13,8 @@ import (
 	"github.com/moby/moby/api/types/events"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/volume"
+
+	"github.com/e6qu/fun-with-sandboxes/internal/diskimage"
 )
 
 type Volume struct {
@@ -162,8 +164,8 @@ func (e *Engine) VolumeRemove(name string, force bool) error {
 // which empties without the engine's lock: a volume of a database's files
 // took hundreds of milliseconds to delete, every other request waiting.
 func (e *Engine) removeVolumeLocked(name string) error {
-	if dir := e.VolumeDir(name); mountedAt(dir) {
-		if err := detachDiskImage(dir); err != nil {
+	if dir := e.VolumeDir(name); diskimage.MountedAt(dir) {
+		if err := diskimage.Detach(dir); err != nil {
 			return err
 		}
 	}

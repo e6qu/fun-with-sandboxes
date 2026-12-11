@@ -356,6 +356,7 @@ internal/buildkit/    # embedded BuildKit with a darwin worker
 internal/catalog/     # the image catalog: names, tags, kinds, where each is published
 internal/containerd/  # a kind node's containerd configuration: registry mirrors and hosts
 internal/cri/         # the Kubernetes Container Runtime Interface
+internal/diskimage/   # sparse APFS disk images: a root's quota, a tmpfs's size
 internal/dockerfile/  # Dockerfile parsing and variable expansion
 internal/egress/      # the per-stack HTTP and SOCKS5 proxy to the internet
 internal/engine/      # containers, volumes, networks, services, exec, health, events, guards

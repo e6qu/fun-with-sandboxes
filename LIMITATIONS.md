@@ -294,8 +294,9 @@ resource options fws refuses.
   memory-backed: `rw`, `ro`, `noexec`, `mode`, `uid` and `gid` hold, on
   tmpfs volumes too.
   - **A `size` puts the mount on a disk image of its own**, a sparse APFS
-    image made new and attached at each start (or, for a tmpfs volume, as
-    a container first mounts it), so writes past the size fail with
+    image made new and attached at each start (for a tmpfs volume, as a
+    container first mounts it; for BuildKit's `RUN --mount=type=tmpfs`, for
+    the step), so writes past the size fail with
     `ENOSPC`. The image is made so that its volume has the size free, to
     within a megabyte, beside APFS's own room, which the engine measures
     for each size.

@@ -204,6 +204,8 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   already proven by root quotas. APFS keeps room of its own that grows
   with the volume, so the engine measures it for each size and makes the
   image so that the volume has the size free.
+- BuildKit's `RUN --mount=type=tmpfs,size=` dropped its size; it is now
+  held the same way.
 - A tmpfs mount's directory took its destination with `/` made `_`, so
   `/a/b` and `/a_b` shared one; the destination is now escaped.
 
