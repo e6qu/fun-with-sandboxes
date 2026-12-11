@@ -240,7 +240,13 @@ knobs, each enforced by a real mechanism or refused.
   holding its state (critical under 2 GiB, normal from 4 GiB). While one is
   critical it pauses, one a step, the running container using the most of
   it (the shim's footprint, or bytes written), and resumes those it paused
-  once it is normal, so their work waits instead of being lost.
+  once it is normal, so their work waits instead of being lost. A memory
+  reservation (`--memory-reservation`, Compose's
+  `deploy.resources.reservations.memory`) is the soft limit the memory
+  guard holds: it counts a container's footprint past its reservation
+  first, so it pauses the container furthest over its reservation, and
+  one within its own only once none is over, as Linux reclaims from the
+  cgroups over their soft limits first.
 - **Capabilities.** A container runs as the engine's unprivileged user, so
   Docker's default capabilities grant it nothing to give up: `--cap-drop` is
   accepted, and `--cap-add` beyond the default set is refused but for
@@ -685,7 +691,7 @@ signal. Restart policies follow Docker's back-off.
 
 Requests the engine cannot honour return an error, `501` for a knob only a
 kernel or root could enforce: a swap limit apart from the memory limit,
-memory reservations, swappiness and disabling the OOM killer; a cpuset
+swappiness and disabling the OOM killer; a cpuset
 past the Mac's CPUs or memory node, a running container's new cpuset,
 real-time CPU scheduling and per-device block I/O limits; the `nproc`,
 `data`, `as`, `rss` and similar ulimits, and a finite `memlock`; devices,

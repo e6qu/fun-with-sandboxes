@@ -250,6 +250,14 @@ resource options fws refuses.
 - **The engine guards the machine.** Under critical memory pressure or
   under 2 GiB free disk it pauses the heaviest container, one every two
   seconds, until the pressure passes (`fwsd -machine-guard=false`).
+- **`--memory-reservation` is held by pausing, not reclaiming.** Under
+  critical memory pressure the guard pauses the container furthest over
+  its reservation first, and one within its reservation only once no
+  container is over its own; a paused container's memory pages out as it
+  sits. Linux instead reclaims a cgroup's pages down to its reservation
+  while its processes run. Where no guard runs, with
+  `fwsd -machine-guard=false` or in a nested engine, a reservation is
+  refused.
   Containers share the user's process limit, held an eighth below
   `kern.maxprocperuid`, and run under a QoS clamp (`fwsd -qos-clamp`,
   `utility` by default).
@@ -303,7 +311,7 @@ Refused network options are under [Networking](#networking).
 | `--device`, `--gpus`, `--device-cgroup-rule` | need root |
 | `--cgroup-parent` | macOS has no cgroups |
 | `--oom-score-adj`, `--oom-kill-disable` | macOS ends processes by its own measure |
-| `--memory-reservation`, `--memory-swappiness` | macOS reclaims and swaps by its own measure |
+| `--memory-swappiness` | macOS swaps by its own measure |
 | `--memory-swap` other than the limit or -1 | the limit already counts swapped-out memory |
 | `--cpu-rt-period`, `--cpu-rt-runtime` | real-time budgets are a cgroup's |
 | `--device-read-bps` and the other per-device I/O limits | macOS sets disk I/O policy per process |

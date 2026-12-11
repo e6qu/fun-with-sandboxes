@@ -83,6 +83,9 @@ type Engine struct {
 	// closing closes as the engine shuts down, stopping its guards.
 	closing     chan struct{}
 	closingOnce sync.Once
+	// guarded is whether the engine runs the machine guards, which hold
+	// containers' memory reservations.
+	guarded bool
 
 	libOnce sync.Once
 	lib     string
@@ -205,6 +208,7 @@ func Open(cfg Config) (*Engine, error) {
 		}
 	}
 	if guards != nil {
+		e.guarded = true
 		go e.guardMachine(guards, e.closing)
 	}
 	return e, nil

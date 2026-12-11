@@ -315,7 +315,7 @@ func (e *Engine) Create(opts CreateOptions, req container.CreateRequest) (contai
 	if opts.Platform != "" && opts.Platform != image.Platform.OS+"/"+image.Platform.Architecture {
 		return container.CreateResponse{}, unsupported("requested platform %s does not match the engine platform %s/%s", opts.Platform, image.Platform.OS, image.Platform.Architecture)
 	}
-	if err := checkHostConfig(req.HostConfig); err != nil {
+	if err := e.checkHostConfig(req.HostConfig); err != nil {
 		return container.CreateResponse{}, err
 	}
 	if err := checkHealthcheck(req.Config.Healthcheck); err != nil {
@@ -754,6 +754,24 @@ func checkSysctls(hc *container.HostConfig) error {
 		if !ok || hc.Sysctls[k] != h.value || (h.privileged && !hc.Privileged) {
 			return unsupported("sysctl %s=%s is not supported: this engine runs without root or a VM and cannot enforce it", k, hc.Sysctls[k])
 		}
+	}
+	return nil
+}
+
+func (e *Engine) checkHostConfig(hc *container.HostConfig) error {
+	if err := checkHostConfig(hc); err != nil {
+		return err
+	}
+	return e.checkReservation(hc.Resources)
+}
+
+// checkReservation refuses a memory reservation where no machine guard
+// holds it: with -machine-guard=false, and in an engine nested in a
+// container, whose guard is the host engine's, which pauses the whole
+// container.
+func (e *Engine) checkReservation(r container.Resources) error {
+	if r.MemoryReservation > 0 && !e.guarded {
+		return unsupported("memory reservations are not supported without the machine guard, which holds them: this engine runs with -machine-guard=false or inside a container")
 	}
 	return nil
 }
