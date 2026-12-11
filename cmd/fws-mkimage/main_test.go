@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -251,7 +252,7 @@ func TestOwnedDirectory(t *testing.T) {
 	stage := t.TempDir()
 	os.MkdirAll(filepath.Join(stage, "home", "app"), 0o755)
 	os.MkdirAll(filepath.Join(stage, "etc"), 0o755)
-	layer := filepath.Join(t.TempDir(), "layer.tar")
+	layer := filepath.Join(t.TempDir(), "layer.tar.gz")
 	if err := writeLayer(layer, owners, layerSource{stage, func(string) bool { return true }}); err != nil {
 		t.Fatal(err)
 	}
@@ -260,8 +261,12 @@ func TestOwnedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := map[string][2]int{}
-	tr := tar.NewReader(f)
+	tr := tar.NewReader(zr)
 	for {
 		h, err := tr.Next()
 		if err != nil {
@@ -271,5 +276,41 @@ func TestOwnedDirectory(t *testing.T) {
 	}
 	if got["home/app/"] != [2]int{1000, 1001} || got["home/"] != [2]int{0, 0} || got["etc/"] != [2]int{0, 0} {
 		t.Errorf("owners in the layer: %v", got)
+	}
+}
+
+// A read-only store file comes to the stage whole and writable, cloned
+// where APFS can and copied where it cannot, and replaces what the stage
+// held at its path.
+func TestCopyFile(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\necho hi\n"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "stage", "bin", "hi")
+	os.MkdirAll(filepath.Dir(dst), 0o755)
+	if err := os.Symlink("elsewhere", dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyFile(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Lstat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o755 {
+		t.Errorf("the copy's mode is %v, want -rwxr-xr-x", fi.Mode())
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "#!/bin/sh\necho hi\n" {
+		t.Errorf("the copy reads %q", b)
+	}
+	// Writing the copy leaves the source as it was.
+	if err := os.WriteFile(dst, []byte("changed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(src); string(b) != "#!/bin/sh\necho hi\n" {
+		t.Errorf("the source reads %q after the copy was written", b)
 	}
 }

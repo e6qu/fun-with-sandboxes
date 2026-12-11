@@ -208,10 +208,16 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   held the same way.
 - A tmpfs mount's directory took its destination with `/` made `_`, so
   `/a/b` and `/a_b` shared one; the destination is now escaped.
-- The nine new images filled the image build's runner disk, which
-  APFS reported as `EILSEQ` on reads and deletes, the runner's own log
-  included. The build now removes the Xcodes beside the selected one
-  first, and logs the room left every ten minutes.
+- With the nine new images, the image build's runner failed reads and
+  writes with `EILSEQ`, the runner's own log included, at the same point
+  of the build twice, the second time with 67 GB shown free: what ran out
+  is room for what the build writes, which deleting files did not give
+  back. fws-mkimage wrote each image some three times over: a copy of its
+  closure, each layer's tar, and that tar compressed. It now stages the
+  closure as APFS clones on the store's volume, which write none of the
+  data, and compresses each layer as it writes it. CI logs the room left
+  and the disks' writes every ten minutes, and fws-mkimage names each
+  image it makes, and the one that fails.
 
 ## Investigations
 

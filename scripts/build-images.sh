@@ -205,8 +205,16 @@ deps_of() {
 # reads /proc/net/tcp on Linux. These come before the image's own
 # arguments, where a later -link or -file of the same path wins, so an
 # image's /bin/sh=bash stands over the dash default.
+# fws-mkimage stages each image's closure as clones of the store's files,
+# which APFS makes only within a volume: its temporary files go on the
+# store's volume where a directory there is writable, as CI makes
+# /nix/var/fws-mkimage, and are copied elsewhere.
+mkimage_tmp=${TMPDIR:-/tmp}
+if [ -d /nix/var/fws-mkimage ] && [ -w /nix/var/fws-mkimage ]; then
+  mkimage_tmp=/nix/var/fws-mkimage
+fi
 mkimage() {
-  "$build/fws-mkimage" -reuse -pkg "$dash" -link /bin/sh=dash -file "/bin/nc=$build/nc" \
+  TMPDIR=$mkimage_tmp "$build/fws-mkimage" -reuse -pkg "$dash" -link /bin/sh=dash -file "/bin/nc=$build/nc" \
     -file "/etc/services=$iana/etc/services" -file "/etc/protocols=$iana/etc/protocols" "$@"
 }
 

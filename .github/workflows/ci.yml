@@ -327,10 +327,7 @@ jobs:
           path: ~/fws-prebuilt
       # The images, their archives and a registry's copies fill the
       # runner's disk; the runner's SDKs for other platforms take tens of
-      # gigabytes the build never uses, as do the Xcodes beside the one
-      # selected. A full disk fails the build with EILSEQ and stops the
-      # runner writing its own log, as on 2026-12-11, when the Go and Java
-      # images came in.
+      # gigabytes the build never uses.
       - name: free disk space
         if: steps.images.outputs.cache-hit != 'true'
         run: |
@@ -338,18 +335,6 @@ jobs:
           sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet ~/.ghcup /usr/local/lib/android \
             /Library/Developer/CoreSimulator/Caches ~/Library/Developer/CoreSimulator/Caches
           xcrun simctl delete all || true
-          # install_name_tool and codesign run from the one selected.
-          selected=$(xcode-select -p)
-          case $selected in
-            /Applications/Xcode*.app/Contents/Developer)
-              selected=$(cd "$selected/../.." && pwd -P)
-              for x in /Applications/Xcode*.app; do
-                if [ ! -L "$x" ] && [ "$(cd "$x" && pwd -P)" != "$selected" ]; then
-                  sudo rm -rf "$x"
-                fi
-              done
-              ;;
-          esac
           df -h /
       # The newest earlier catalog, whose archives fws-mkimage keeps where
       # they were made from the same inputs: a change to one image rebuilds
@@ -377,9 +362,18 @@ jobs:
             substituters="$substituters file://$d?trusted=1"
           done
           export NIX_CONFIG="extra-substituters = $substituters"
-          # The room left, every ten minutes: a build that fills the disk
-          # may not get to say so itself.
-          (while sleep 600; do df -h / | tail -n 1; done) &
+          # The runner's disk failed writes with EILSEQ part-way through
+          # the build twice on 2026-12-11, once with 67 GB shown free: what
+          # runs out is room for what the build writes, which deleting a
+          # file does not seem to give back. fws-mkimage stages each image
+          # as clones of the store's files, which write none of their
+          # data, on the store's volume.
+          sudo mkdir -p /nix/var/fws-mkimage
+          sudo chown "$(id -u):$(id -g)" /nix/var/fws-mkimage
+          # The room left and what the disks have taken in since boot,
+          # every ten minutes: a build the disk fails may not get to say
+          # so itself.
+          (while sleep 600; do df -h / | tail -n 1; iostat -Id; done) &
           trap 'kill $!' EXIT
           scripts/build-images.sh ~/fws-images
       - name: the disk when the build failed
