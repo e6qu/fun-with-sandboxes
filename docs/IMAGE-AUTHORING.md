@@ -697,7 +697,7 @@ Every package is pinned, so a rebuild makes the same images:
 | `images/etcd/etcd.nix` | etcd's `version`, source `hash` and the three `vendorHashes` |
 | `images/rust/rust.nix` | Rust's `version`, its release `date` and each component's digest from the release's channel manifest |
 | `images/golang/go.nix` | each Go minor release's newest `version` and the `sha256` go.dev publishes for its macOS archive |
-| `images/eclipse-temurin/temurin.nix` | each JDK line's newest Temurin release (`tag`, `file`) and the `sha256` Adoptium publishes for it |
+| `images/eclipse-temurin/temurin.nix` | each JDK line's newest Temurin release (`tag`, `file`) and the `sha256` Adoptium publishes for it, and from 25 on that of its separate jmods archive (`jmods`) |
 | `images/maven/maven.nix`, `images/gradle/gradle.nix` | Maven's and Gradle's `version` and the digest Apache and Gradle publish |
 | `images/clickhouse/docker.nix`, `images/opensearch/docker.nix` | the official images' own files (entrypoint scripts, configuration) at the release, and OpenSearch's minimal distribution and security plugin |
 | `images/node/yarn.nix` | Yarn 1 without a Node.js of its own, for `fws/node:22` and `:24` |

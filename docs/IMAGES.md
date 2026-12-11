@@ -292,9 +292,16 @@ No entry program.
   Debian's; `JAVA_VERSION`, `LANG`, `LANGUAGE` and `LC_ALL` as upstream;
   the three CA variables.
 - **Contents:** Adoptium's own macOS build of the JDK, signed as Adoptium
-  signs it, at `/opt/java/openjdk`; `fws/base`'s commands; the CA bundle.
+  signs it, at `/opt/java/openjdk`, with one module linked into its
+  runtime image: `fws.prefs`, which keeps `java.util.prefs` in files, the
+  user's in `~/.java/.userPrefs` and the system's in
+  `/etc/.java/.systemPrefs`, as the Linux JDK does; `fws/base`'s commands;
+  the CA bundle.
 - **Differs:** no `__cacert_entrypoint.sh`, so `USE_SYSTEM_CA_CERTS` does
-  nothing: the JDK trusts its own `cacerts`. The JVM reads no proxy from
+  nothing: the JDK trusts its own `cacerts`. The macOS JDK keeps
+  preferences in the preferences daemon, which a container cannot reach,
+  so without `fws.prefs` jshell fails as it saves its history; the files
+  `fws.prefs` keeps are its own, not the Linux JDK's `prefs.xml` per node. The JVM reads no proxy from
   the environment, so a Java program reaches the internet only when told
   where the egress proxy is (`-Dhttps.proxyHost=127.0.0.1
   -Dhttps.proxyPort=<port of HTTPS_PROXY>`); `fws/maven` and `fws/gradle`

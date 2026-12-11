@@ -152,12 +152,13 @@ public class App {
 }
 
 // The Java images run what the official images run: each JDK compiles and
-// runs a program, and runs jshell, whose agent JVM it reaches over
-// loopback; Maven and Gradle build a project whose library they fetch from
-// Maven Central through the egress proxy, which neither the JVM nor they
-// read from the environment, Gradle once alone and twice through its
-// daemon; and a Dockerfile FROM Maven builds a jar that a second stage
-// runs on the JDK.
+// runs a program; runs jshell, whose agent JVM it reaches over loopback,
+// and which keeps its history in java.util.prefs as it exits; and keeps
+// preferences one JVM sets for the next, in the container's home. Maven
+// and Gradle build a project whose library they fetch from Maven Central
+// through the egress proxy, which neither the JVM nor they read from the
+// environment, Gradle once alone and twice through its daemon; and a
+// Dockerfile FROM Maven builds a jar that a second stage runs on the JDK.
 func TestJavaToolchain(t *testing.T) {
 	for _, v := range []string{"17", "21", "25"} {
 		t.Run("eclipse-temurin:"+v, func(t *testing.T) {
@@ -167,11 +168,25 @@ func TestJavaToolchain(t *testing.T) {
         System.out.println("hello from " + System.getProperty("java.vendor") + " " + Runtime.version().feature());
     }
 }
+`, "Prefs.java": `import java.util.prefs.Preferences;
+
+public class Prefs {
+    public static void main(String[] args) throws Exception {
+        Preferences p = Preferences.userRoot().node("fws/e2e");
+        if (args.length > 0) {
+            p.put("answer", args[0]);
+            p.flush();
+        } else {
+            System.out.println("prefs kept " + p.get("answer", "nothing"));
+        }
+    }
+}
 `})
 			toolchainRun(t, "fws/eclipse-temurin:"+v, dir, `java -version 2>&1
 javac -d /tmp/classes Hello.java && java -cp /tmp/classes Hello
-printf 'System.out.println("jshell says " + (6 * 7));\n/exit\n' | jshell -q`,
-				`openjdk version "`+v, "Temurin", "hello from Eclipse Adoptium "+v, "jshell says 42")
+printf 'System.out.println("jshell says " + (6 * 7));\n/exit\n' | jshell -q
+java Prefs.java 42 && java Prefs.java`,
+				`openjdk version "`+v, "Temurin", "hello from Eclipse Adoptium "+v, "jshell says 42", "prefs kept 42")
 		})
 	}
 	for _, v := range []string{"21", "25"} {

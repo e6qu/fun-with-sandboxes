@@ -97,13 +97,16 @@ func TestTmpfsSize(t *testing.T) {
 	if out := mustDocker(t, "exec", name, "ls", "/t"); out != "" {
 		t.Errorf("the tmpfs holds %q after a restart", out)
 	}
+	// The engine keeps a container's files in a directory named for its
+	// short ID, and its tmpfs mounts in tmpfs/ there.
 	id := strings.TrimSpace(mustDocker(t, "inspect", "-f", "{{.Id}}", name))
+	at := "/c/" + id[:12] + "/tmpfs/"
 	attached := func() bool {
 		out, err := exec.Command("mount").Output()
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Contains(string(out), id)
+		return strings.Contains(string(out), at)
 	}
 	if !attached() {
 		t.Fatal("no disk image is attached for the running container's sized tmpfs")
