@@ -230,7 +230,11 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   closure as APFS clones on the store's volume, which write none of the
   data, and compresses each layer as it writes it. CI logs the room left
   and the disks' writes every ten minutes, and fws-mkimage names each
-  image it makes, and the one that fails.
+  image it makes, and the one that fails. A later run's build failed and
+  its runner, stuck as the job ended, sent no log at all: the build's
+  output and Nix's logs are now kept on the store's volume and uploaded
+  when it fails, and the JDKs, whose build checks what it changes, are
+  built ahead of the images.
 
 ## Investigations
 

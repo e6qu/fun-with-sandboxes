@@ -179,6 +179,12 @@ cat_out() { NIXPKGS_ALLOW_UNFREE=1 "${nix[@]}" build --no-link --print-out-paths
 NIXPKGS_ALLOW_UNFREE=1 "${nix[@]}" build --impure --no-link --keep-going \
   --expr "builtins.attrValues (import $here/images/catalog { unstable = \"$unstable\"; })"
 
+# Adoptium's JDKs next, side by side: their builds link the runtime image
+# again and check it (images/eclipse-temurin/temurin.nix), and fail in
+# minutes rather than after the hour of images built before Java's.
+"${nix[@]}" build --impure --no-link --keep-going --expr \
+  "map (major: import $here/images/eclipse-temurin/temurin.nix { nixpkgs = \"$nixpkgs\"; inherit major; }) [ \"17\" \"21\" \"25\" ]"
+
 # Every catalog image carries a shell of its own at /bin/sh: the loader
 # drops the container library from Apple's shells, and with it from what
 # system(), popen() and package managers run through them.

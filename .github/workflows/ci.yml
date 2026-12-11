@@ -368,19 +368,33 @@ jobs:
           # file does not seem to give back. fws-mkimage stages each image
           # as clones of the store's files, which write none of their
           # data, on the store's volume.
-          sudo mkdir -p /nix/var/fws-mkimage
-          sudo chown "$(id -u):$(id -g)" /nix/var/fws-mkimage
+          sudo mkdir -p /nix/var/fws-mkimage /nix/var/fws-build-logs
+          sudo chown "$(id -u):$(id -g)" /nix/var/fws-mkimage /nix/var/fws-build-logs
           # The room left and what the disks have taken in since boot,
           # every ten minutes: a build the disk fails may not get to say
           # so itself.
           (while sleep 600; do df -h / | tail -n 1; iostat -Id; done) &
           trap 'kill $!' EXIT
-          scripts/build-images.sh ~/fws-images
+          # The build's output in a file too, on the store's volume, for
+          # the artifact below: on 2026-12-11 a runner that failed this
+          # step never sent the job's log.
+          touch /nix/var/fws-build-logs/.start
+          set -o pipefail
+          scripts/build-images.sh ~/fws-images 2>&1 | tee /nix/var/fws-build-logs/build.log
       - name: the disk when the build failed
         if: failure() && steps.images.outputs.cache-hit != 'true'
         run: |
           df -h / /System/Volumes/Data "${TMPDIR:-/tmp}"
           du -sh ~/fws-images ~/fws-prebuilt /nix/store "${TMPDIR:-/tmp}" 2>/dev/null || true
+          # Nix's log of each derivation the build built, beside its output.
+          find /nix/var/log/nix/drvs -type f -newer /nix/var/fws-build-logs/.start -exec cp {} /nix/var/fws-build-logs/ \; || true
+          tail -n 50 /nix/var/fws-build-logs/build.log || true
+      - uses: actions/upload-artifact@v6
+        if: failure() && steps.images.outputs.cache-hit != 'true'
+        with:
+          name: images-build-logs
+          path: /nix/var/fws-build-logs
+          retention-days: 7
       # A store path the collector cannot delete holds files the store
       # never had: what is left, with its flags and owners, and the
       # processes that hold the store or run its Python, say what wrote
