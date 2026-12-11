@@ -293,6 +293,15 @@ resource options fws refuses.
 - **tmpfs mounts are directories**, emptied at each start, not
   memory-backed: `rw`, `ro`, `noexec`, `mode`, `uid` and `gid` hold, on
   tmpfs volumes too.
+  - **A `size` puts the mount on a disk image of its own**, a sparse APFS
+    image made new and attached at each start (or, for a tmpfs volume, as
+    a container first mounts it), so writes past the size fail with
+    `ENOSPC`. The image is made so that its volume has the size free, to
+    within a megabyte, beside APFS's own room, which the engine measures
+    for each size.
+    Sizes take Linux's forms: bytes, `k`, `m`, `g`, or a percentage of the
+    Mac's memory.
+  - `nr_inodes` is refused: APFS has no inode count to hold.
 - **Local volumes bind host directories only** (`type=none,o=bind`) or are
   tmpfs; other filesystem types need root. A read-only bind source the
   host cannot create, such as `/lib/modules`, mounts empty.
@@ -321,7 +330,7 @@ Refused network options are under [Networking](#networking).
 | `--storage-opt` other than `size` | the root's size alone is supported |
 | volume drivers other than `local`; local volume types other than a bind | mounting a filesystem needs root |
 | mount types other than bind, volume, image and tmpfs | |
-| tmpfs `size`, `nr_inodes` | the mount is a directory |
+| tmpfs `nr_inodes`, `nr_blocks` | APFS has no inode count; `size` holds |
 | Windows-only options (`--cpu-count`, `--cpu-percent`, `--io-maxiops`, `--io-maxbandwidth`, `--isolation`) | |
 | publishing SCTP | only TCP and UDP ports can be published |
 | `--mac-address` | a container has no interface of its own |

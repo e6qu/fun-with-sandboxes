@@ -36,6 +36,13 @@ func storageQuota(opts map[string]string) (int64, error) {
 // apfsBlock is the allocation block of an APFS volume.
 const apfsBlock = 4096
 
+// apfsPad is the room an APFS volume of a disk image keeps for its own,
+// given beyond the size its files may take.
+const apfsPad = 32 << 20
+
+// mountedAt reports whether dir is a mount point.
+func mountedAt(dir string) bool { return mounted(filepath.Dir(dir), dir) }
+
 // treeBytes is the space the tree under dir takes on an APFS volume: each
 // file's size in whole blocks, and a block for each directory and link.
 func treeBytes(dir string) (int64, error) {

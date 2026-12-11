@@ -436,7 +436,10 @@ points at the backing host directory; the kernel follows it, and Seatbelt
 checks the resolved path, so the profile grants the backing directory. A new
 volume first receives the image's content at its mount point, as Docker's
 copy-up does. A tmpfs mount's `uid` and `gid` are recorded as its owner
-(`image.RecordOwner`). A `noexec` mount's directory is left out of the
+(`image.RecordOwner`). A tmpfs mount of a `size` is the volume of a sparse
+APFS disk image of that size, which the engine makes new and attaches at
+the backing directory as the container starts, as a root's
+`--storage-opt size` is, and detaches as the container is removed. A `noexec` mount's directory is left out of the
 profile's `process-exec` allowance, and Docker's `ReadonlyPaths` and
 `MaskedPaths` become denials of writes, and of reads and writes, at the end
 of the profile.

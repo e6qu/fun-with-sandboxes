@@ -162,6 +162,11 @@ func (e *Engine) VolumeRemove(name string, force bool) error {
 // which empties without the engine's lock: a volume of a database's files
 // took hundreds of milliseconds to delete, every other request waiting.
 func (e *Engine) removeVolumeLocked(name string) error {
+	if dir := e.VolumeDir(name); mountedAt(dir) {
+		if err := detachDiskImage(dir); err != nil {
+			return err
+		}
+	}
 	if err := e.discard(filepath.Dir(e.VolumeDir(name))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -205,7 +210,8 @@ func dirSize(dir string) int64 {
 // checkVolumeOptions accepts the local driver's options this engine can
 // honour: a bind of a host directory (type none, o bind, device the
 // directory), and tmpfs, a directory emptied as the volume is first
-// mounted. Mounting a filesystem by type needs root.
+// mounted, or with a size a new disk image's volume. Mounting a filesystem
+// by type needs root.
 func checkVolumeOptions(opts map[string]string) error {
 	if len(opts) == 0 {
 		return nil
@@ -253,7 +259,7 @@ func (v *Volume) device() string {
 func (v *Volume) isTmpfs() bool { return v.Options["type"] == "tmpfs" }
 
 // tmpfsVolumeMount is a tmpfs volume's options, o, as a tmpfs mount's: its
-// mode and owner hold, as on a tmpfs mount, and a size does not.
+// size, mode and owner hold, as on a tmpfs mount.
 func tmpfsVolumeMount(o string) (mountRec, error) {
 	m := mountRec{Type: mount.TypeTmpfs, RW: true}
 	for _, x := range strings.Split(o, ",") {
@@ -296,22 +302,26 @@ func (e *Engine) emptyTmpfsVolumes(c *Container) error {
 			continue
 		}
 		dir := e.VolumeDir(m.Name)
-		entries, err := os.ReadDir(dir)
+		tm, err := tmpfsVolumeMount(v.Options["o"])
 		if err != nil {
 			return err
 		}
-		for _, en := range entries {
-			if err := os.RemoveAll(filepath.Join(dir, en.Name())); err != nil {
-				return err
-			}
-		}
-		// The volume's mode and owner, where its options set them.
-		if o := v.Options["o"]; o != "" {
-			tm, err := tmpfsVolumeMount(o)
+		tm.Source, tm.Destination = dir, m.Destination
+		// A volume of a size is a new disk image's volume, which
+		// makeTmpfs attaches; another is emptied here.
+		if tm.Size == 0 {
+			entries, err := os.ReadDir(dir)
 			if err != nil {
 				return err
 			}
-			tm.Source = dir
+			for _, en := range entries {
+				if err := os.RemoveAll(filepath.Join(dir, en.Name())); err != nil {
+					return err
+				}
+			}
+		}
+		// The volume's mode and owner, where its options set them.
+		if v.Options["o"] != "" {
 			if err := makeTmpfs(tm); err != nil {
 				return err
 			}

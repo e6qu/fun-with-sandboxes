@@ -60,7 +60,7 @@ images and the CLI
 - The kernel enforces a container's file access, TCP connections, process
   listing and POSIX IPC (Seatbelt) and its memory, CPU and pids limits
   (its supervisor and per-process limits); a disk image of its own
-  enforces a disk quota, and its router and egress proxy its network
+  enforces a disk quota or a tmpfs's size, and its router and egress proxy its network
   membership, bandwidth and allow lists. The container library presents
   the rest: paths, ports, interfaces, routes, users and the process tree.
   [LIMITATIONS](LIMITATIONS.md) lists what is presented without being
@@ -75,10 +75,13 @@ refuses. The second roadmap closes those gaps, found by running what
 projects write rather than by guessing:
 
 1. **The toolchains projects build with.** Go (`fws/golang`) and Java
-   (`fws/eclipse-temurin`, `fws/maven`, `fws/gradle`) beside Python,
-   Node.js, Bun and Rust; then Ruby and .NET, which have macOS builds.
-2. **Options honoured rather than refused** where macOS can hold them:
-   memory reservations, held by the memory guard; tmpfs sizes.
+   (`fws/eclipse-temurin`, `fws/maven`, `fws/gradle`) are in the catalog
+   beside Python, Node.js, Bun and Rust; Ruby and .NET, which have macOS
+   builds, are next.
+2. **Options honoured rather than refused** where macOS can hold them.
+   Done for memory reservations, held by the memory guard, and tmpfs
+   sizes, held by a disk image of each mount's own; each refusal the
+   corpus meets joins them.
 3. **A corpus of Compose files**: well-known projects' Compose files with
    their images swapped for the catalog's, brought up and down in CI. Each
    refusal they meet is honoured, or documented in

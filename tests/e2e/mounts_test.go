@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -58,6 +59,65 @@ func TestTmpfsVolume(t *testing.T) {
 	defer docker(t, "volume", "rm", "-f", owned)
 	if out := mustDocker(t, "run", "--rm", "-v", owned+":/t", "fws/busybox:1", "stat", "-c", "%u:%g %a", "/t"); out != "1000:1000 700\n" {
 		t.Errorf("a tmpfs volume with uid, gid and mode: %q", out)
+	}
+}
+
+// A tmpfs mount or volume of a size holds its writes to it: past it a
+// write fails with ENOSPC. It starts empty at each start, and its disk
+// image is detached as its container is removed.
+func TestTmpfsSize(t *testing.T) {
+	// fill writes 4 MiB, which fits in 8, then 6 more, which do not.
+	const fill = `df -k /t; dd if=/dev/zero of=/t/a bs=1048576 count=4 2>/dev/null && ` +
+		`if dd if=/dev/zero of=/t/b bs=1048576 count=6 2>/dev/null; then echo wrote past the size; else echo full; fi`
+	check := func(what string, args ...string) {
+		t.Helper()
+		out, err := docker(t, append(append([]string{"run", "--rm"}, args...), "sh", "-c", fill)...)
+		t.Logf("%s: %s", what, out)
+		if err != nil || !strings.HasSuffix(out, "full\n") {
+			t.Errorf("%s: %q, %v; want 4MiB written and 6MiB more refused", what, out, err)
+		}
+	}
+	check("--tmpfs size=8m", "--tmpfs", "/t:size=8m,mode=1777", "fws/busybox:1")
+	check("--mount tmpfs-size", "--mount", "type=tmpfs,dst=/t,tmpfs-size=8388608", "fws/busybox:1")
+	const vol = "fws-e2e-tmpfs-sized"
+	mustDocker(t, "volume", "create", "--opt", "type=tmpfs", "--opt", "device=tmpfs", "--opt", "o=size=8m,uid=1000", vol)
+	defer docker(t, "volume", "rm", "-f", vol)
+	check("a tmpfs volume of o=size=8m", "-v", vol+":/t", "fws/busybox:1")
+	if out := mustDocker(t, "run", "--rm", "-v", vol+":/t", "fws/busybox:1", "sh", "-c", "stat -c %u /t; ls /t"); out != "1000\n" {
+		t.Errorf("a sized tmpfs volume mounted again holds %q, want it empty and owned by 1000", out)
+	}
+
+	// The mount is emptied as the container starts again, and its disk
+	// image goes with the container.
+	const name = "fws-e2e-tmpfs-sized"
+	mustDocker(t, "run", "-d", "--name", name, "--tmpfs", "/t:size=16m", "fws/busybox:1", "sleep", "600")
+	defer docker(t, "rm", "-f", name)
+	mustDocker(t, "exec", name, "touch", "/t/kept")
+	mustDocker(t, "restart", "-t", "0", name)
+	if out := mustDocker(t, "exec", name, "ls", "/t"); out != "" {
+		t.Errorf("the tmpfs holds %q after a restart", out)
+	}
+	id := strings.TrimSpace(mustDocker(t, "inspect", "-f", "{{.Id}}", name))
+	attached := func() bool {
+		out, err := exec.Command("mount").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(string(out), id)
+	}
+	if !attached() {
+		t.Fatal("no disk image is attached for the running container's sized tmpfs")
+	}
+	mustDocker(t, "rm", "-f", name)
+	if attached() {
+		t.Error("the sized tmpfs's disk image is still attached after its container was removed")
+	}
+
+	if _, err := docker(t, "run", "--rm", "--tmpfs", "/t:size=8m,nr_inodes=1k", "fws/busybox:1", "true"); err == nil || !strings.Contains(err.Error(), "no inode count") {
+		t.Errorf("nr_inodes: %v", err)
+	}
+	if _, err := docker(t, "run", "--rm", "--tmpfs", "/t:size=8q", "fws/busybox:1", "true"); err == nil || !strings.Contains(err.Error(), "invalid tmpfs size") {
+		t.Errorf("a bad size: %v", err)
 	}
 }
 

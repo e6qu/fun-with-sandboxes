@@ -489,7 +489,9 @@ docker volume create --opt type=none --opt o=bind --opt device="$PWD/data" data
 
 A bind source is any directory you can read; the container sees nothing
 else of your files. `--tmpfs` mounts are directories emptied at each
-start, not memory ([LIMITATIONS](../LIMITATIONS.md#resources)).
+start, not memory; one with a size, such as `--tmpfs /cache:size=64m`, is
+a disk image of that size, so writes past it fail with "No space left on
+device" ([LIMITATIONS](../LIMITATIONS.md#resources)).
 
 ### Resource limits and docker update
 

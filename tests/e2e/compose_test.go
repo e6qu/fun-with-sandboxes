@@ -251,8 +251,8 @@ func TestComposeWatch(t *testing.T) {
 
 // A service runs under the engine's init, in its own UTS namespace with a
 // domain name, with supplementary groups, a /dev/shm of the size it asks
-// for, its post_start hook run, and its deploy section's memory limit and
-// reservation held.
+// for, a tmpfs of the size it asks for, its post_start hook run, and its
+// deploy section's memory limit and reservation held.
 func TestComposeServiceSettings(t *testing.T) {
 	p := newProject(t, "e2e-settings", map[string]string{
 		"compose.yaml": `services:
@@ -263,6 +263,7 @@ func TestComposeServiceSettings(t *testing.T) {
     domainname: example.com
     group_add: [nobody, "777"]
     shm_size: 4mb
+    tmpfs: ["/scratch:size=4m"]
     deploy:
       resources:
         limits:
@@ -294,8 +295,16 @@ except OSError as e:
     print("shm", errno.errorcode[e.errno])
 first.close()
 first.unlink()
+with open("/scratch/a", "wb") as f:
+    f.write(bytes(3 << 20))
+try:
+    with open("/scratch/b", "wb") as f:
+        f.write(bytes(2 << 20))
+    print("tmpfs", "fits")
+except OSError as e:
+    print("tmpfs", errno.errorcode[e.errno])
 print("post_start", open("/tmp/post_start").read())`
-	want := "ppid 1\ngroups [777, 65534]\nuts web example.com\nhosts web.example.com web\nshm ENOSPC\npost_start ran\n"
+	want := "ppid 1\ngroups [777, 65534]\nuts web example.com\nhosts web.example.com web\nshm ENOSPC\ntmpfs ENOSPC\npost_start ran\n"
 	if got := p.py("app", probe); got != want {
 		t.Errorf("the service saw:\n%s\nwant:\n%s", got, want)
 	}

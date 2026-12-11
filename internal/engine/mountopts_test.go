@@ -8,8 +8,8 @@ import (
 	"github.com/moby/moby/api/types/network"
 )
 
-// A tmpfs mount's options are honoured where a directory can hold them and
-// refused where it cannot, never dropped.
+// A tmpfs mount's options are honoured where a directory or a disk image
+// can hold them and refused where neither can, never dropped.
 func TestTmpfsOptions(t *testing.T) {
 	for _, tc := range []struct {
 		opts   string
@@ -17,6 +17,7 @@ func TestTmpfsOptions(t *testing.T) {
 		noexec bool
 		mode   uint32
 		uid    string
+		size   int64
 		kind   Kind
 	}{
 		{opts: "", rw: true},
@@ -27,8 +28,18 @@ func TestTmpfsOptions(t *testing.T) {
 		{opts: "mode=755", rw: true, mode: 0o755},
 		{opts: "mode=9", kind: KindInvalid},
 		{opts: "mode=4755", kind: KindInvalid},
-		{opts: "size=64m", kind: KindUnsupported},
-		{opts: "rw,size=65536k", kind: KindUnsupported},
+		{opts: "size=64m", rw: true, size: 64 << 20},
+		{opts: "rw,size=65536k", rw: true, size: 64 << 20},
+		{opts: "size=1G", rw: true, size: 1 << 30},
+		{opts: "size=4096", rw: true, size: 4096},
+		{opts: "size=0", rw: true},
+		{opts: "size=64m,size=0", rw: true},
+		{opts: "size=64mb", kind: KindInvalid},
+		{opts: "size=m", kind: KindInvalid},
+		{opts: "size=-1", kind: KindInvalid},
+		{opts: "size=", kind: KindInvalid},
+		{opts: "size=9e", kind: KindInvalid},
+		{opts: "size=101x%", kind: KindInvalid},
 		{opts: "uid=1000", rw: true, uid: "1000:-"},
 		{opts: "uid=1000,gid=50", rw: true, uid: "1000:50"},
 		{opts: "gid=0", rw: true, uid: "-:0"},
@@ -68,9 +79,21 @@ func TestTmpfsOptions(t *testing.T) {
 		if tc.uid == "" {
 			tc.uid = "-:-"
 		}
-		if m.RW != tc.rw || m.NoExec != tc.noexec || mode != tc.mode || uid != tc.uid {
-			t.Errorf("%q: rw %v noexec %v mode %o owner %s, want %v %v %o %s", tc.opts, m.RW, m.NoExec, mode, uid, tc.rw, tc.noexec, tc.mode, tc.uid)
+		if m.RW != tc.rw || m.NoExec != tc.noexec || mode != tc.mode || uid != tc.uid || m.Size != tc.size {
+			t.Errorf("%q: rw %v noexec %v mode %o owner %s size %d, want %v %v %o %s %d", tc.opts, m.RW, m.NoExec, mode, uid, m.Size, tc.rw, tc.noexec, tc.mode, tc.uid, tc.size)
 		}
+	}
+}
+
+// A tmpfs size in percent is that share of the machine's memory, as on
+// Linux.
+func TestTmpfsSizePercent(t *testing.T) {
+	n, err := tmpfsSize("50%")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(memTotal() / 100 * 50); n != want || n <= 0 {
+		t.Errorf("50%% is %d bytes, want %d", n, want)
 	}
 }
 
