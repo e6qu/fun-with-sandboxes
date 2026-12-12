@@ -245,7 +245,14 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   busy detach is now tried again for a few seconds, for containers' tmpfs
   and roots too. A detach that reported the device busy can still finish
   after hdiutil exits, so the next found no such file: a directory no
-  longer mounted is now taken as detached.
+  longer mounted is now taken as detached. A compose service's sized
+  tmpfs later failed at `hdiutil create`, which said nothing under
+  `-quiet`, while the end-to-end tests' daemons made images beside it:
+  fws's `hdiutil` runs now take a lock in the user's temporary directory,
+  one at a time, and print what hdiutil says when one fails.
+- The toolbox image printed that it was listening before it bound its
+  port, so the live-restore test, which asks the moment the line shows,
+  had its first request reset; the port is now bound first.
 - The toolchain images lacked `dsymutil`, which Go's linker runs after a
   link through clang, as cgo's are: a cgo build failed in `fws/golang`.
   LLVM's, from the bintools behind the compiler's wrappers, is now on

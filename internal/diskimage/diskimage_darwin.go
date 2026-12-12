@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
@@ -12,13 +13,31 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// hdiutil runs hdiutil with args, one at a time for the user: a create,
+// attach or detach beside another, as a daemon's parallel containers and
+// the tests' parallel daemons make them, has failed with nothing said or
+// found the device busy. A lock on a file in the user's temporary
+// directory holds each run. The output is what hdiutil said, errors
+// included.
+func hdiutil(args ...string) ([]byte, error) {
+	lock, err := os.OpenFile(filepath.Join(os.TempDir(), "fws-hdiutil.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+		return nil, fmt.Errorf("lock %s: %w", lock.Name(), err)
+	}
+	return exec.Command("hdiutil", args...).CombinedOutput()
+}
+
 // Create creates a sparse APFS disk image, img, of size bytes, whose volume
 // is named volname. It takes space only as its volume's files do.
 func Create(img, volname string, size int64) error {
 	// hdiutil's "b" is a 512-byte sector, not a byte: the size goes in
 	// kilobytes.
-	if out, err := exec.Command("hdiutil", "create", "-quiet", "-type", "SPARSE", "-fs", "APFS", "-volname", volname,
-		"-size", strconv.FormatInt((size+1023)/1024, 10)+"k", img).CombinedOutput(); err != nil {
+	if out, err := hdiutil("create", "-type", "SPARSE", "-fs", "APFS", "-volname", volname,
+		"-size", strconv.FormatInt((size+1023)/1024, 10)+"k", img); err != nil {
 		return fmt.Errorf("create disk image %s: %v: %s", img, err, out)
 	}
 	return nil
@@ -27,17 +46,16 @@ func Create(img, volname string, size int64) error {
 // Attach attaches disk image img at dir, out of the Finder's sight, with
 // its files' owners kept.
 func Attach(img, dir string) error {
-	if out, err := exec.Command("hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-owners", "on",
-		"-mountpoint", dir, img).CombinedOutput(); err != nil {
+	if out, err := hdiutil("attach", "-nobrowse", "-noautoopen", "-owners", "on",
+		"-mountpoint", dir, img); err != nil {
 		return fmt.Errorf("attach disk image %s: %v: %s", img, err, out)
 	}
 	return nil
 }
 
 // Detach detaches the disk image attached at dir. hdiutil can find the
-// device busy, exiting with EBUSY even when forced, while another disk
-// image is attached or detached beside it, as a CI runner's parallel tests
-// do: it is tried again, for a few seconds, before that is an error. A
+// device busy, exiting with EBUSY even when forced, as it has on a CI
+// runner: it is tried again, for a few seconds, before that is an error. A
 // detach that failed so can still finish after hdiutil exits, and the next
 // then finds no such file: an image no longer mounted at dir is detached,
 // whatever hdiutil reported.
@@ -45,7 +63,7 @@ func Detach(dir string) error {
 	var out []byte
 	err := whileBusy(func() (bool, error) {
 		var err error
-		out, err = exec.Command("hdiutil", "detach", "-force", dir).CombinedOutput()
+		out, err = hdiutil("detach", "-force", dir)
 		if err != nil && !MountedAt(dir) {
 			return false, nil
 		}
