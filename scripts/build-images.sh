@@ -32,17 +32,27 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 # builds from source what Hydra built, down to the bootstrap tools, whose
 # sources' mirrors move: that run is tried again too, once the network is
 # back, so that it substitutes from the cache again.
+# A CI runner's store has lost a file the database still lists, a
+# derivation once, which evaluation takes as written and then fails to
+# read: a build that says so is tried again with --repair, which writes
+# missing derivations anew and rebuilds or fetches missing outputs.
 retry_net() {
-  local err attempt
+  local err attempt repair=()
   err=$(mktemp)
   for attempt in 1 2 3; do
     # stderr goes on to the log through tee as it comes, and into err, which
     # the pipeline has finished writing once it ends; stdout, the outputs'
     # paths, goes to the caller.
     # With pipefail, the pipeline fails as the command does.
-    if { "$@" 2>&1 1>&3 3>&- | tee "$err" >&2; } 3>&1; then
+    if { "$@" ${repair[@]+"${repair[@]}"} 2>&1 1>&3 3>&- | tee "$err" >&2; } 3>&1; then
       rm -f "$err"
       return 0
+    fi
+    if [ "$attempt" -lt 3 ] && [ "${#repair[@]}" -eq 0 ] && [ "${4:-}" = build ] &&
+      grep -qE "store path '[^']*' does not exist|is not a valid store path" "$err"; then
+      echo "retrying with --repair after the store lost a path: $*" >&2
+      repair=(--repair)
+      continue
     fi
     if [ "$attempt" -lt 3 ] && grep -qE "Could not resolve host|unable to download|Connection reset|timed out|you don't have Internet access|cannot download .* from any mirror" "$err"; then
       echo "retrying after a network failure: $*" >&2

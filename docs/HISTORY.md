@@ -294,7 +294,11 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   packages moments earlier, and the clones took blocks the disk did not
   yet hold their data in. fws-mkimage now
   flushes a file before it clones it and reads each clone back against
-  its source, copying the file where they differ and saying so.
+  its source, copying the file where they differ and saying so. The run
+  after lost a file from the store again, a derivation that Nix had
+  written and still listed as valid, so that evaluating Kubernetes took
+  it as written and failed to read it. A Nix build that fails so is now
+  tried again with `--repair`, which writes such derivations anew.
 - InfluxDB's entrypoint, as the official script does, took the setup
   server as up once `influx ping` answered, which `/health` does as soon
   as influxd listens: on a slow start, setup asked while the migrations
