@@ -237,6 +237,9 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   used. The engine now measures a volume by what preallocation gives a
   file, which writes no data, and makes it again, empty, at the size
   measured; a macOS unit test fills volumes of each size to check it.
+  Volumes so made take their size a megabyte at a time, but still refuse
+  one write of their size: APFS sets aside more than a write's bytes for
+  it. That is a limitation, and the test writes a megabyte at a time.
 - The toolchain images lacked `dsymutil`, which Go's linker runs after a
   link through clang, as cgo's are: a cgo build failed in `fws/golang`.
   LLVM's, from the bintools behind the compiler's wrappers, is now on

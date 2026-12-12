@@ -279,6 +279,8 @@ func TestComposeServiceSettings(t *testing.T) {
 	// The segments are untracked: Python's resource tracker, a process of
 	// its own that outlives the probe as it would in Docker, complains on
 	// standard error of the segment whose creation failed.
+	// The tmpfs is written a megabyte at a time: APFS refuses one write
+	// that would take most of what a volume has left (docs/USAGE.md).
 	const probe = `import ctypes, os, socket, errno
 from multiprocessing import shared_memory
 print("ppid", open("/tmp/ppid").read())
@@ -296,10 +298,12 @@ except OSError as e:
 first.close()
 first.unlink()
 with open("/scratch/a", "wb") as f:
-    f.write(bytes(3 << 20))
+    for _ in range(3):
+        f.write(bytes(1 << 20))
 try:
     with open("/scratch/b", "wb") as f:
-        f.write(bytes(2 << 20))
+        for _ in range(2):
+            f.write(bytes(1 << 20))
     print("tmpfs", "fits")
 except OSError as e:
     print("tmpfs", errno.errorcode[e.errno])

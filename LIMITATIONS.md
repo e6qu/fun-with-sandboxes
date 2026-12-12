@@ -297,9 +297,15 @@ resource options fws refuses.
     image made new and attached at each start (for a tmpfs volume, as a
     container first mounts it; for BuildKit's `RUN --mount=type=tmpfs`, for
     the step), so writes past the size fail with
-    `ENOSPC`. The image is made so that its volume has the size free, to
-    within a megabyte, beside APFS's own room, which the engine measures
-    for each size.
+    `ENOSPC`. The image is made so that its volume takes the size in
+    files, to within a megabyte, beside APFS's own room, which the engine
+    measures for each size by what preallocation gives a file.
+  - **One large write can fail short of the size.** APFS sets aside more
+    than a write's own bytes for it, so a single `write` that would take
+    most of what the volume has left fails with `ENOSPC` and writes
+    nothing: a 4 MiB tmpfs refuses one 4 MiB write, and a 64 MiB one a
+    64 MiB write. Writes of a megabyte or so, as `cp`, `dd bs=1M` and most
+    programs make, fill the volume to its size.
     Sizes take Linux's forms: bytes, `k`, `m`, `g`, or a percentage of the
     Mac's memory.
   - `nr_inodes` is refused: APFS has no inode count to hold.

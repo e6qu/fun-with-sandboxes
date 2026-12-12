@@ -50,10 +50,10 @@ func fresh(t *testing.T, size int64) string {
 	return dir
 }
 
-// A sized volume takes its size in files, in one write or in many, and
-// refuses a megabyte past it, as a Linux tmpfs of the size does: a 4 MiB
-// tmpfs takes a 3 MiB file and refuses 2 MiB more. Each size is made
-// twice, the second time with the overhead the first measured.
+// A sized volume takes its size in files written a megabyte at a time,
+// and refuses a megabyte past it, as a Linux tmpfs of the size does: a
+// 4 MiB tmpfs takes 3 MiB and refuses 2 MiB more. Each size is made twice,
+// the second time with the overhead the first measured.
 //
 // It logs, for each, what statfs reports free, what room measures and what
 // the writes took.
@@ -82,16 +82,43 @@ func TestFreshSizedHoldsItsSize(t *testing.T) {
 			if written < size || written > size+mib {
 				t.Errorf("%d MiB: the volume took %d bytes, want from %d to %d", size/mib, written, size, size+mib)
 			}
+		}
+	}
+}
 
-			dir = fresh(t, size)
-			f, err := os.Create(filepath.Join(dir, "one"))
+// How large one write to a new file a sized volume takes, to within
+// 256 KiB, beside its size and its room: APFS has refused one write of a
+// volume's size with room to spare. Each write that fits is tried on a
+// volume of its own, so that what it took and freed is not left to the
+// next.
+func TestSingleWriteExperiment(t *testing.T) {
+	for _, size := range []int64{4 * mib, 64 * mib} {
+		dir := fresh(t, size)
+		r, err := room(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lo, hi := int64(0), r+mib // one write of lo fits; one of hi does not
+		for hi-lo > 256<<10 {
+			n := (lo + hi) / 2 &^ 4095
+			f, err := os.CreateTemp(dir, "one")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if n, err := f.Write(make([]byte, size)); err != nil {
-				t.Errorf("%d MiB: one write of the size wrote %d bytes: %v", size/mib, n, err)
-			}
+			w, err := f.Write(make([]byte, n))
 			f.Close()
+			switch {
+			case err == nil:
+				lo = n
+				dir = fresh(t, size)
+			case errors.Is(err, syscall.ENOSPC) && w == 0:
+				hi = n
+				os.Remove(f.Name())
+			default:
+				t.Fatalf("%d MiB: one write of %d wrote %d: %v", size/mib, n, w, err)
+			}
 		}
+		t.Logf("%d MiB: room %d; one write of %d fits, of %d does not (%.2f of the room)",
+			size/mib, r, lo, hi, float64(lo)/float64(r))
 	}
 }
