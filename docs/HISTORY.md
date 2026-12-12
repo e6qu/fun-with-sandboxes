@@ -243,7 +243,9 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   The new test found `hdiutil detach -force` failing now and then with
   `EBUSY` while other tests attached and detached images beside it; a
   busy detach is now tried again for a few seconds, for containers' tmpfs
-  and roots too.
+  and roots too. A detach that reported the device busy can still finish
+  after hdiutil exits, so the next found no such file: a directory no
+  longer mounted is now taken as detached.
 - The toolchain images lacked `dsymutil`, which Go's linker runs after a
   link through clang, as cgo's are: a cgo build failed in `fws/golang`.
   LLVM's, from the bintools behind the compiler's wrappers, is now on

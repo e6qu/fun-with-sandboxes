@@ -303,9 +303,10 @@ resource options fws refuses.
   - **One large write can fail short of the size.** APFS sets aside more
     than a write's own bytes for it, so a single `write` that would take
     most of what the volume has left fails with `ENOSPC` and writes
-    nothing: a 4 MiB tmpfs refuses one 4 MiB write, and a 64 MiB one a
-    64 MiB write. Writes of a megabyte or so, as `cp`, `dd bs=1M` and most
-    programs make, fill the volume to its size.
+    nothing: one write to an empty sized volume fits up to about 85% of
+    it, 3.8 MiB of a 4 MiB tmpfs and 55 MiB of a 64 MiB one. Writes of a
+    megabyte or so, as `cp`, `dd bs=1M` and most programs make, fill the
+    volume to its size.
     Sizes take Linux's forms: bytes, `k`, `m`, `g`, or a percentage of the
     Mac's memory.
   - `nr_inodes` is refused: APFS has no inode count to hold.
