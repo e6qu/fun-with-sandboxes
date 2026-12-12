@@ -322,3 +322,42 @@ func TestCopyFile(t *testing.T) {
 		t.Errorf("the source reads %q after the copy was written", b)
 	}
 }
+
+// A clone is checked against its source byte for byte, across the reads'
+// megabyte boundaries and to the end of both.
+func TestSameBytes(t *testing.T) {
+	dir := t.TempDir()
+	data := bytes.Repeat([]byte("fws"), 1<<20)
+	src := filepath.Join(dir, "src")
+	if err := os.WriteFile(src, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	zeros := make([]byte, len(data))
+	flipped := slices.Clone(data)
+	flipped[len(flipped)-1] ^= 1
+	for _, c := range []struct {
+		name string
+		b    []byte
+		want bool
+	}{
+		{"the same", data, true},
+		{"zeros of the same size", zeros, false},
+		{"its last byte changed", flipped, false},
+		{"one byte short", data[:len(data)-1], false},
+		{"one byte long", append(slices.Clone(data), 0), false},
+		{"empty", nil, false},
+	} {
+		p := filepath.Join(dir, "clone")
+		if err := os.WriteFile(p, c.b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := sameBytes(in, p); err != nil || got != c.want {
+			t.Errorf("%s: sameBytes = %v, %v, want %v", c.name, got, err, c.want)
+		}
+	}
+}

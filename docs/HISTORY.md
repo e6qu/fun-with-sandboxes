@@ -287,7 +287,14 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   input of every archive, so no build ever kept an earlier archive, yet
   each restored and unpacked the earlier catalog first. The build now
   makes the same binaries from the same sources, and CI restores only a
-  catalog the same fws-mkimage made.
+  catalog the same fws-mkimage made. Then a kind node image came out
+  with `kubeadm`, `kubectl` and the kubelet the right size and all
+  zeros, and its clusters failed with `exec format error`, though
+  `kubeadm` had run from the store just before: Nix had fetched both
+  packages moments earlier, and the clones took blocks the disk did not
+  yet hold their data in. fws-mkimage now
+  flushes a file before it clones it and reads each clone back against
+  its source, copying the file where they differ and saying so.
 - InfluxDB's entrypoint, as the official script does, took the setup
   server as up once `influx ping` answered, which `/health` does as soon
   as influxd listens: on a slow start, setup asked while the migrations

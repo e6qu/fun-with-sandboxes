@@ -413,8 +413,22 @@ func copyFile(src, dst string) error {
 	// A clone writes none of the file's data: the stage on the store's
 	// volume (scripts/build-images.sh) holds the closure without a copy of
 	// it, which on a CI runner counts against what its disk takes in.
+	// The clone is read back whole against its source, which reads
+	// through what memory holds of it: a clone that reads otherwise, as
+	// three of a CI runner's store files once read as zeros, is copied
+	// instead, and said so.
 	if err := cloneFile(src, dst, fi.Mode().Perm()|0o200); err == nil {
-		return nil
+		same, err := sameBytes(in, dst)
+		if err != nil {
+			return err
+		}
+		if same {
+			return nil
+		}
+		log.Printf("%s: the clone of %s read otherwise than it; copied instead", dst, src)
+		if _, err := in.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
 	}
 	os.Remove(dst)
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm()|0o200)
@@ -429,6 +443,38 @@ func copyFile(src, dst string) error {
 		return fmt.Errorf("copy %s (%d of %d bytes): %w; %s", src, n, fi.Size(), err, freeSpace(filepath.Dir(dst)))
 	}
 	return out.Close()
+}
+
+// sameBytes reports whether the file at p holds what in does from its
+// start, and leaves in where it read to.
+func sameBytes(in *os.File, p string) (bool, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	a, b := make([]byte, 1<<20), make([]byte, 1<<20)
+	for {
+		n, aerr := io.ReadFull(in, a)
+		m, berr := io.ReadFull(f, b)
+		if n != m || !bytes.Equal(a[:n], b[:m]) {
+			return false, nil
+		}
+		aend := errors.Is(aerr, io.EOF) || errors.Is(aerr, io.ErrUnexpectedEOF)
+		bend := errors.Is(berr, io.EOF) || errors.Is(berr, io.ErrUnexpectedEOF)
+		if aerr != nil && !aend {
+			return false, aerr
+		}
+		if berr != nil && !bend {
+			return false, berr
+		}
+		if aend || bend {
+			return aend && bend, nil
+		}
+	}
 }
 
 // freeSpace describes the room left on dir's file system.
