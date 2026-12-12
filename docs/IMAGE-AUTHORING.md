@@ -660,13 +660,18 @@ flowchart LR
    run neither wrote nor kept, which is how an image the catalog drops
    leaves `OUT`.
 
-Two other modes serve CI:
+Three other modes serve CI:
 
 - `--inputs` prints every file the build reads: the script, `go.mod`,
   `go.sum`, `git ls-files images`, and the module's Go sources that
   `fws-mkimage`, `fws-kube-proxy` and `./images/...` compile. CI keys the
   archives' cache on their content, so a new file an image reads MUST be
   under `images/` or in a Go package an image program imports.
+- `--mkimage-digest` prints the digest of the `fws-mkimage` the build
+  makes, an input of every archive. CI restores only an earlier catalog
+  made by the same `fws-mkimage`: no archive of another is kept. The
+  build turns off Go's VCS stamping and trims build paths (`GOFLAGS`), so
+  the same sources make the same binaries, commit after commit.
 - `--prebuilt GROUP` builds a group of the packages no binary cache holds
   for darwin, and `--prebuilt-derivations GROUP` prints their
   derivations, on which CI keys each group's cache:

@@ -11,7 +11,8 @@
 #
 # build-images.sh --inputs prints the files the build reads: this script,
 # images/, and the Go sources of every package it compiles, so CI can key
-# the archives on their content.
+# the archives on their content, and build-images.sh --mkimage-digest the
+# digest of the fws-mkimage it builds, which CI keys an earlier catalog on.
 set -euo pipefail
 
 # nixpkgs-26.05-darwin as of 2026-11-19, pinned, so a rebuild makes the
@@ -55,7 +56,25 @@ retry_net() {
 nix=(retry_net nix --extra-experimental-features 'nix-command flakes')
 servers=(--impure -f "$here/images/servers.nix" --argstr nixpkgs "$nixpkgs")
 catalog=(--impure -f "$here/images/catalog" --argstr unstable "$unstable")
+# A binary the build makes is an input of the images that carry it, and
+# fws-mkimage, which hashes itself, of every image (fws-mkimage -reuse):
+# Go stamps a build in a git checkout with its commit, and the build's
+# directory into its file names, so every commit made every image anew
+# and no earlier archive was ever kept. A build here is the same for the
+# same sources.
+export GOFLAGS="-buildvcs=false -trimpath"
 case "${1:-}" in
+--mkimage-digest)
+  # The digest of fws-mkimage as the build makes it, which CI keys the
+  # earlier catalog it restores on: one that another fws-mkimage made has
+  # no archive this build keeps, and would only fill the disk.
+  cd "$here"
+  d=$(mktemp -d)
+  go build -o "$d/fws-mkimage" ./cmd/fws-mkimage
+  shasum -a 256 "$d/fws-mkimage" | cut -d' ' -f1
+  rm -rf "$d"
+  exit
+  ;;
 --inputs)
   cd "$here"
   {
@@ -109,7 +128,7 @@ case "${1:-}" in
   exit
   ;;
 esac
-out=${1:?usage: build-images.sh OUTPUT_DIR | --prebuilt-derivations GROUP | --prebuilt GROUP}
+out=${1:?usage: build-images.sh OUTPUT_DIR | --inputs | --mkimage-digest | --prebuilt-derivations GROUP | --prebuilt GROUP}
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$out"
@@ -875,10 +894,10 @@ mkimage "${acct[@]}" -spec images/base/image.json -closure "$build/base.closure"
 
 # Ryuk, Testcontainers' reaper, built from its 0.14.0 release.
 ryuk_commit=b3726afd6cc2c36628abcc08e9cabac43f587384
-ryuk_src=$(GOFLAGS=-mod=mod go mod download -json "github.com/testcontainers/moby-ryuk@$ryuk_commit" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
+ryuk_src=$(GOFLAGS="$GOFLAGS -mod=mod" go mod download -json "github.com/testcontainers/moby-ryuk@$ryuk_commit" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
 cp -R "$ryuk_src" "$build/ryuk-src"
 chmod -R u+w "$build/ryuk-src"
-(cd "$build/ryuk-src" && GOFLAGS=-mod=mod go build -o "$build/ryuk" .)
+(cd "$build/ryuk-src" && GOFLAGS="$GOFLAGS -mod=mod" go build -o "$build/ryuk" .)
 "$build/fws-mkimage" -reuse -spec images/ryuk/image.json -file "/bin/ryuk=$build/ryuk" \
   -file "/bin/nc=$build/nc" -out "$out/ryuk.tar"
 
@@ -920,10 +939,10 @@ mkimage "${acct[@]}" -spec images/kubelet/image.json -closure "$build/kubelet.cl
 go build -o "$build/kind-node-entry" ./images/kind-node/entry
 # crictl, upstream's, which kind and its users run in a node against the
 # runtime's CRI, built from its module as the release builds it.
-crictl_src=$(GOFLAGS=-mod=mod go mod download -json "sigs.k8s.io/cri-tools@v1.37.0" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
+crictl_src=$(GOFLAGS="$GOFLAGS -mod=mod" go mod download -json "sigs.k8s.io/cri-tools@v1.37.0" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
 cp -R "$crictl_src" "$build/crictl-src"
 chmod -R u+w "$build/crictl-src"
-(cd "$build/crictl-src" && CGO_ENABLED=0 GOFLAGS=-mod=mod go build -o "$build/crictl" ./cmd/crictl)
+(cd "$build/crictl-src" && CGO_ENABLED=0 GOFLAGS="$GOFLAGS -mod=mod" go build -o "$build/crictl" ./cmd/crictl)
 gnutar=$(pkg_with gnutar tar)
 k8s_version=$("$k8s/bin/kubeadm" version -o short)
 "$k8s/bin/kubeadm" config images list --kubernetes-version="$k8s_version" > "$build/kubeadm-images"

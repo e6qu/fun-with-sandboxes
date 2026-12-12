@@ -253,7 +253,16 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   read the whole of every file of each image's closure to look for a
   `#!` line, the toolchain images' macOS SDK included, and the read of a
   header that the images before it had read failed with `EILSEQ`. It now
-  reads a file's first bytes, and the rest only of a script.
+  reads a file's first bytes, and the rest only of a script. The next
+  run's store lost a file itself, which no image had yet failed to read,
+  and the runner's log on 2026-12-11 had failed to write too: the disk,
+  not the files fws-mkimage touches. What the build could cut was what it
+  wrote, and some 30 GB of it was waste: Go stamped every binary the
+  build made with its commit, fws-mkimage among them, whose digest is an
+  input of every archive, so no build ever kept an earlier archive, yet
+  each restored and unpacked the earlier catalog first. The build now
+  makes the same binaries from the same sources, and CI restores only a
+  catalog the same fws-mkimage made.
 - InfluxDB's entrypoint, as the official script does, took the setup
   server as up once `influx ping` answered, which `/health` does as soon
   as influxd listens: on a slow start, setup asked while the migrations

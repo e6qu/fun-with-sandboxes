@@ -305,7 +305,13 @@ jobs:
         id: key
         run: |
           scripts/build-images.sh --inputs > "$RUNNER_TEMP/inputs"
-          echo "key=images-$(xargs shasum -a 256 < "$RUNNER_TEMP/inputs" | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          # The key leads with fws-mkimage's digest, which is an input of
+          # every archive: an earlier catalog another fws-mkimage made has
+          # none this build keeps, and restoring it wrote some 30 GB (its
+          # cache, the catalog's store, and its archives) for nothing.
+          mkimage=$(scripts/build-images.sh --mkimage-digest | cut -c1-16)
+          echo "mkimage=$mkimage" >> "$GITHUB_OUTPUT"
+          echo "key=images-$mkimage-$(xargs shasum -a 256 < "$RUNNER_TEMP/inputs" | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # The archives a run with the same inputs built: the cache keeps them
       # between runs, and this run's jobs take them from its artifact below.
       # The cache holds the catalog as scripts/catalog-store.sh packs it,
@@ -344,7 +350,7 @@ jobs:
         with:
           path: ~/fws-store
           key: ${{ steps.key.outputs.key }}
-          restore-keys: images-
+          restore-keys: images-${{ steps.key.outputs.mkimage }}-
       # An earlier catalog's archives, which the build keeps where their
       # inputs are unchanged (fws-mkimage -reuse).
       - name: the earlier catalog's archives
