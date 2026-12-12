@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/e6qu/fun-with-sandboxes/third_party/buildkit/snapshot"
 	"github.com/e6qu/fun-with-sandboxes/third_party/buildkit/solver/pb"
 
+	"github.com/e6qu/fun-with-sandboxes/internal/diskimage"
 	"github.com/e6qu/fun-with-sandboxes/internal/egress"
 	"github.com/e6qu/fun-with-sandboxes/internal/identity"
 	"github.com/e6qu/fun-with-sandboxes/internal/pathmap"
@@ -105,8 +107,9 @@ func (m *mountMap) undo() error {
 }
 
 // mountDir returns the directory behind a mountable, and how to release it.
-// tmpfs mounts become fresh directories; everything else is a bind mount of
-// a snapshot or a file BuildKit prepared.
+// tmpfs mounts become fresh directories, or with a size the volumes of
+// fresh disk images of that size; everything else is a bind mount of a
+// snapshot or a file BuildKit prepared.
 func mountDir(ctx context.Context, src executor.Mountable, readonly bool, scratch string) (string, func() error, error) {
 	ref, err := src.Mount(ctx, readonly)
 	if err != nil {
@@ -122,7 +125,23 @@ func mountDir(ctx context.Context, src executor.Mountable, readonly bool, scratc
 			release()
 			return "", nil, err
 		}
-		return dir, func() error { os.RemoveAll(dir); return release() }, nil
+		size, err := tmpfsSize(ms[0].Options)
+		if err == nil && size > 0 {
+			err = diskimage.FreshSized(dir+".sparseimage", dir, "fws-tmpfs", size)
+		}
+		if err != nil {
+			os.RemoveAll(dir)
+			release()
+			return "", nil, err
+		}
+		return dir, func() error {
+			var errs []error
+			if size > 0 {
+				errs = append(errs, diskimage.Detach(dir), os.Remove(dir+".sparseimage"))
+			}
+			os.RemoveAll(dir)
+			return errors.Join(append(errs, release())...)
+		}, nil
 	}
 	if len(ms) == 1 && (ms[0].Type == "bind" || ms[0].Type == "rbind") {
 		return ms[0].Source, release, nil
@@ -134,6 +153,22 @@ func mountDir(ctx context.Context, src executor.Mountable, readonly bool, scratc
 		return "", nil, fmt.Errorf("mount %+v: %w", ms, err)
 	}
 	return dir, func() error { lm.Unmount(); return release() }, nil
+}
+
+// tmpfsSize is the size BuildKit's options give a tmpfs mount, in bytes, or
+// 0 for none.
+func tmpfsSize(opts []string) (int64, error) {
+	var size int64
+	for _, o := range opts {
+		if v, ok := strings.CutPrefix(o, "size="); ok {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n < 0 {
+				return 0, fmt.Errorf("invalid tmpfs size %q", v)
+			}
+			size = n
+		}
+	}
+	return size, nil
 }
 
 func (x *seatbeltExecutor) prepare(ctx context.Context, root string, mounts []executor.Mount) (*mountMap, []seatbelt.Volume, error) {

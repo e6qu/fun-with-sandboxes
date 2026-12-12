@@ -54,3 +54,27 @@ func TestGuardLevels(t *testing.T) {
 		}
 	}
 }
+
+// A guard pauses the container furthest over its reservation first, and one
+// within its reservation only once no container is over its own, the
+// heaviest first.
+func TestPauseGuardHoldsReservations(t *testing.T) {
+	var g pauseGuard
+	running := []guardCandidate{
+		{id: "reserved-heavy", use: 900, reserved: 1000},
+		{id: "slightly-over", use: 300, reserved: 250},
+		{id: "unreserved", use: 200},
+		{id: "reserved-light", use: 100, reserved: 400},
+	}
+	for i, want := range []string{"unreserved", "slightly-over", "reserved-heavy", "reserved-light"} {
+		p, _ := g.step(levelCritical, running, nil)
+		if p != want {
+			t.Fatalf("step %d paused %q, want %q", i, p, want)
+		}
+		for k := range running {
+			if running[k].id == p {
+				running[k].paused = true
+			}
+		}
+	}
+}

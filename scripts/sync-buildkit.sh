@@ -20,7 +20,25 @@ cd "$here"
 # each BuildKit package internal/buildkit imports.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-src=$(GOFLAGS=-mod=mod go mod download -json "$upstream@$version" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
+# fetch runs a command that downloads modules, quietly, up to three times:
+# the module proxy sometimes fails a request, as in CI on 2026-12-11, where
+# the hidden output left a bare exit status. What the last try said is
+# shown when all fail.
+fetch() {
+  local try
+  for try in 1 2 3; do
+    if "$@" > "$work/fetch.log" 2>&1; then
+      return
+    fi
+    sleep $((try * 5))
+  done
+  echo "$*: failed three times:" >&2
+  cat "$work/fetch.log" >&2
+  exit 1
+}
+fetch env GOFLAGS=-mod=mod go mod download -json "$upstream@$version"
+src=$(sed -n 's/.*"Dir": "\(.*\)",/\1/p' "$work/fetch.log")
+[ -d "$src" ] || { echo "go mod download named no directory for $upstream@$version" >&2; cat "$work/fetch.log" >&2; exit 1; }
 imports=$(grep -ho "\"\($module/third_party/buildkit\|$upstream\)[^\"]*\"" internal/buildkit/*.go \
   | tr -d '"' | sed "s|^$module/third_party/buildkit|$upstream|" | sort -u)
 mkdir -p "$work/probe"
@@ -33,8 +51,8 @@ mkdir -p "$work/probe"
 printf 'module probe\n\ngo %s\n' "$(go env GOVERSION | sed 's/^go//')" > "$work/go.mod"
 (
   cd "$work"
-  GOFLAGS=-mod=mod go get "$upstream@$version" >/dev/null 2>&1
-  GOFLAGS=-mod=mod go mod tidy >/dev/null 2>&1
+  fetch env GOFLAGS=-mod=mod go get "$upstream@$version"
+  fetch env GOFLAGS=-mod=mod go mod tidy
   # go mod tidy resolves imports for every platform, so the copied set
   # covers the platforms BuildKit builds for, not only the ones we run on.
   for goos in darwin linux windows freebsd; do

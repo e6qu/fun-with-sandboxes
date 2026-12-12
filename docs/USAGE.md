@@ -140,7 +140,7 @@ The engine is not a `launchd` service and installs none
 | `-buildkit` | `true` | serve BuildKit for `docker build`, buildx and `docker compose build`; `-buildkit=false` leaves the classic builder alone |
 | `-live-restore` | `false` | keep containers running while the engine stops, and take them back when it starts |
 | `-image-archives DIR` | none | load an image from the archives in `DIR` (`*.tar`, as `docker save` and `scripts/build-images.sh` write them) the first time its name is asked for |
-| `-machine-guard` | `true` | while macOS reports critical memory pressure, or the disk holding the state has under 2 GiB free, pause the container using the most of it, one at a time, and resume them once it is normal |
+| `-machine-guard` | `true` | while macOS reports critical memory pressure, or the disk holding the state has under 2 GiB free, pause the container using the most of it, one at a time, and resume them once it is normal; memory reservations are refused without it ([LIMITATIONS](../LIMITATIONS.md#resources)) |
 | `-qos-clamp` | `utility` | the highest quality of service any container process runs at, so containers yield the CPU and disk to your own work: `none`, `utility`, `background` or `maintenance` |
 | `-debug` | `false` | log each API request with its status and the time it took, and the steps of each container's create and start |
 
@@ -489,7 +489,11 @@ docker volume create --opt type=none --opt o=bind --opt device="$PWD/data" data
 
 A bind source is any directory you can read; the container sees nothing
 else of your files. `--tmpfs` mounts are directories emptied at each
-start, not memory ([LIMITATIONS](../LIMITATIONS.md#resources)).
+start, not memory; one with a size, such as `--tmpfs /cache:size=64m`, is
+a disk image of that size, so writes past it fail with "No space left on
+device". One write of nearly all that is left can fail early, as APFS
+sets aside more than its bytes for it
+([LIMITATIONS](../LIMITATIONS.md#resources)).
 
 ### Resource limits and docker update
 

@@ -54,8 +54,16 @@ func containerLimits(r container.Resources) (runtime.Limits, shim.Resources, err
 	case r.MemorySwap != r.Memory:
 		return l, s, unsupported("a swap limit apart from the memory limit is not supported: the memory limit already counts a process's compressed and swapped-out memory")
 	}
-	if r.MemoryReservation != 0 {
-		return l, s, unsupported("memory reservations are not supported: macOS reclaims memory from processes by its own measure")
+	// A reservation is a soft limit, as on Linux, where memory is taken
+	// back to it when the host runs short: here the memory guard pauses
+	// the containers furthest over their reservations first.
+	switch {
+	case r.MemoryReservation < 0:
+		return l, s, invalid("Invalid memory reservation: %d", r.MemoryReservation)
+	case r.MemoryReservation > 0 && r.MemoryReservation < minMemory:
+		return l, s, invalid("Minimum memory reservation allowed is 6MB")
+	case r.Memory > 0 && r.MemoryReservation > r.Memory:
+		return l, s, invalid("Minimum memory limit can not be less than memory reservation limit, see usage")
 	}
 	if r.MemorySwappiness != nil && *r.MemorySwappiness != -1 {
 		return l, s, unsupported("memory swappiness is not supported: macOS swaps by its own measure")

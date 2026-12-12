@@ -1,0 +1,28 @@
+{
+  "tag": "fws/maven:3-eclipse-temurin-21",
+  "files": {},
+  "dirs": [
+    "/root/.m2",
+    "/tmp"
+  ],
+  "config": {
+    "Env": [
+      "JAVA_HOME=/opt/java/openjdk",
+      "PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "TZ=UTC",
+      "LANG=en_US.UTF-8",
+      "LANGUAGE=en_US:en",
+      "LC_ALL=en_US.UTF-8",
+      "MAVEN_HOME=/usr/share/maven",
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+      "CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt",
+      "GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt"
+    ],
+    "Cmd": [
+      "mvn"
+    ],
+    "Labels": {
+      "org.opencontainers.image.source": "https://github.com/e6qu/fun-with-sandboxes"
+    }
+  }
+}

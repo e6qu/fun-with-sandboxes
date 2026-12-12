@@ -142,6 +142,12 @@ jobs:
       - name: Network.framework experiment
         if: ${{ !cancelled() }}
         run: go test -v -count=1 -run TestNetworkFrameworkExperiment ./internal/pathmap
+      # How large one write a sized tmpfs volume takes, beside its size
+      # (TestSingleWriteExperiment), printed even when an earlier step
+      # failed.
+      - name: single writes to a sized volume
+        if: ${{ !cancelled() }}
+        run: go test -v -count=1 -run TestSingleWriteExperiment ./internal/diskimage
       # What a container's processes pay for each system call the path
       # library interposes, beside the same call made natively.
       - name: system calls through the path library
@@ -302,7 +308,13 @@ jobs:
         id: key
         run: |
           scripts/build-images.sh --inputs > "$RUNNER_TEMP/inputs"
-          echo "key=images-$(xargs shasum -a 256 < "$RUNNER_TEMP/inputs" | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          # The key leads with fws-mkimage's digest, which is an input of
+          # every archive: an earlier catalog another fws-mkimage made has
+          # none this build keeps, and restoring it wrote some 30 GB (its
+          # cache, the catalog's store, and its archives) for nothing.
+          mkimage=$(scripts/build-images.sh --mkimage-digest | cut -c1-16)
+          echo "mkimage=$mkimage" >> "$GITHUB_OUTPUT"
+          echo "key=images-$mkimage-$(xargs shasum -a 256 < "$RUNNER_TEMP/inputs" | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # The archives a run with the same inputs built: the cache keeps them
       # between runs, and this run's jobs take them from its artifact below.
       # The cache holds the catalog as scripts/catalog-store.sh packs it,
@@ -341,7 +353,7 @@ jobs:
         with:
           path: ~/fws-store
           key: ${{ steps.key.outputs.key }}
-          restore-keys: images-
+          restore-keys: images-${{ steps.key.outputs.mkimage }}-
       # An earlier catalog's archives, which the build keeps where their
       # inputs are unchanged (fws-mkimage -reuse).
       - name: the earlier catalog's archives
@@ -359,12 +371,39 @@ jobs:
             substituters="$substituters file://$d?trusted=1"
           done
           export NIX_CONFIG="extra-substituters = $substituters"
-          scripts/build-images.sh ~/fws-images
+          # The runner's disk failed writes with EILSEQ part-way through
+          # the build twice on 2026-12-11, once with 67 GB shown free: what
+          # runs out is room for what the build writes, which deleting a
+          # file does not seem to give back. fws-mkimage stages each image
+          # as clones of the store's files, which write none of their
+          # data, on the store's volume.
+          sudo mkdir -p /nix/var/fws-mkimage /nix/var/fws-build-logs
+          sudo chown "$(id -u):$(id -g)" /nix/var/fws-mkimage /nix/var/fws-build-logs
+          # The room left and what the disks have taken in since boot,
+          # every ten minutes: a build the disk fails may not get to say
+          # so itself.
+          (while sleep 600; do df -h / | tail -n 1; iostat -Id; done) &
+          trap 'kill $!' EXIT
+          # The build's output in a file too, on the store's volume, for
+          # the artifact below: on 2026-12-11 a runner that failed this
+          # step never sent the job's log.
+          touch /nix/var/fws-build-logs/.start
+          set -o pipefail
+          scripts/build-images.sh ~/fws-images 2>&1 | tee /nix/var/fws-build-logs/build.log
       - name: the disk when the build failed
         if: failure() && steps.images.outputs.cache-hit != 'true'
         run: |
           df -h / /System/Volumes/Data "${TMPDIR:-/tmp}"
           du -sh ~/fws-images ~/fws-prebuilt /nix/store "${TMPDIR:-/tmp}" 2>/dev/null || true
+          # Nix's log of each derivation the build built, beside its output.
+          find /nix/var/log/nix/drvs -type f -newer /nix/var/fws-build-logs/.start -exec cp {} /nix/var/fws-build-logs/ \; || true
+          tail -n 50 /nix/var/fws-build-logs/build.log || true
+      - uses: actions/upload-artifact@v6
+        if: failure() && steps.images.outputs.cache-hit != 'true'
+        with:
+          name: images-build-logs
+          path: /nix/var/fws-build-logs
+          retention-days: 7
       # A store path the collector cannot delete holds files the store
       # never had: what is left, with its flags and owners, and the
       # processes that hold the store or run its Python, say what wrote

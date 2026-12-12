@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/netip"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 
+	"github.com/e6qu/fun-with-sandboxes/internal/diskimage"
 	"github.com/e6qu/fun-with-sandboxes/internal/egress"
 	"github.com/e6qu/fun-with-sandboxes/internal/identity"
 	"github.com/e6qu/fun-with-sandboxes/internal/image"
@@ -64,6 +66,9 @@ type mountRec struct {
 	// records on the directory.
 	UID *uint32 `json:"uid,omitempty"`
 	GID *uint32 `json:"gid,omitempty"`
+	// Size is the most a tmpfs mount's files may take, in bytes, where its
+	// options set it: the mount is then a disk image of its own.
+	Size int64 `json:"size,omitempty"`
 	// volumeOpts and volumeLabels are the driver options and labels a mount
 	// gives a volume it creates.
 	volumeOpts, volumeLabels map[string]string
@@ -315,7 +320,7 @@ func (e *Engine) Create(opts CreateOptions, req container.CreateRequest) (contai
 	if opts.Platform != "" && opts.Platform != image.Platform.OS+"/"+image.Platform.Architecture {
 		return container.CreateResponse{}, unsupported("requested platform %s does not match the engine platform %s/%s", opts.Platform, image.Platform.OS, image.Platform.Architecture)
 	}
-	if err := checkHostConfig(req.HostConfig); err != nil {
+	if err := e.checkHostConfig(req.HostConfig); err != nil {
 		return container.CreateResponse{}, err
 	}
 	if err := checkHealthcheck(req.Config.Healthcheck); err != nil {
@@ -758,6 +763,24 @@ func checkSysctls(hc *container.HostConfig) error {
 	return nil
 }
 
+func (e *Engine) checkHostConfig(hc *container.HostConfig) error {
+	if err := checkHostConfig(hc); err != nil {
+		return err
+	}
+	return e.checkReservation(hc.Resources)
+}
+
+// checkReservation refuses a memory reservation where no machine guard
+// holds it: with -machine-guard=false, and in an engine nested in a
+// container, whose guard is the host engine's, which pauses the whole
+// container.
+func (e *Engine) checkReservation(r container.Resources) error {
+	if r.MemoryReservation > 0 && !e.guarded {
+		return unsupported("memory reservations are not supported without the machine guard, which holds them: this engine runs with -machine-guard=false or inside a container")
+	}
+	return nil
+}
+
 func checkHostConfig(hc *container.HostConfig) error {
 	r := hc.Resources
 	type knob struct {
@@ -1085,9 +1108,10 @@ func (e *Engine) prepareMountsLocked(root string, img image.Image, cfg container
 			}
 		case mount.TypeTmpfs:
 			if o := mm.TmpfsOptions; o != nil {
-				if o.SizeBytes != 0 {
-					return nil, unsupported("tmpfs size is not supported: the mount is a directory, which no size holds")
+				if o.SizeBytes < 0 {
+					return nil, invalid("invalid tmpfs size %d", o.SizeBytes)
 				}
+				m.Size = o.SizeBytes
 				if o.Mode != 0 {
 					mode := uint32(o.Mode.Perm())
 					if o.Mode&os.ModeSticky != 0 {
@@ -1244,8 +1268,13 @@ func (e *Engine) prepareMountsLocked(root string, img image.Image, cfg container
 				return nil, err
 			}
 		case mount.TypeTmpfs:
-			m.Source = filepath.Join(filepath.Dir(root), "tmpfs", strings.ReplaceAll(strings.TrimPrefix(m.Destination, "/"), "/", "_"))
-			if err := makeTmpfs(*m); err != nil {
+			// The escaped destination names one mount's directory alone:
+			// /a/b and /a_b do not share one.
+			m.Source = filepath.Join(filepath.Dir(root), "tmpfs", url.PathEscape(strings.TrimPrefix(m.Destination, "/")))
+			// A sized mount's disk image is made as the container starts.
+			d := *m
+			d.Size = 0
+			if err := makeTmpfs(d); err != nil {
 				return nil, err
 			}
 		}
@@ -1734,7 +1763,9 @@ func (c *Container) start(e *Engine) error {
 	limits.QoSClamp = max(limits.QoSClamp, e.cfg.QoSClamp)
 	for _, m := range c.rec.Mounts {
 		if m.Type == mount.TypeTmpfs {
-			os.RemoveAll(m.Source)
+			if m.Size == 0 {
+				os.RemoveAll(m.Source)
+			}
 			if err := makeTmpfs(m); err != nil {
 				return err
 			}
@@ -2322,7 +2353,12 @@ func (e *Engine) Remove(ref string, opts RemoveOptions) error {
 	}
 	c.logs.close()
 	if _, err := os.Stat(quotaImage(c.dir)); err == nil {
-		if err := detachQuotaRoot(c.root()); err != nil && mounted(c.dir, c.root()) {
+		if err := detachQuotaRoot(c.root()); err != nil && diskimage.Mounted(c.dir, c.root()) {
+			return err
+		}
+	}
+	for _, m := range c.rec.Mounts {
+		if err := detachTmpfs(m); err != nil {
 			return err
 		}
 	}
@@ -2440,13 +2476,19 @@ func (e *Engine) Prune(f Filters) ([]string, uint64, error) {
 }
 
 // tmpfsOption applies one option of a tmpfs mount to m, as the engine can
-// honour it: the mount is a directory on disk, which no size, inode count
-// or owner holds, and an unprivileged process makes no setuid file or
-// device in it, so nosuid and nodev hold already.
+// honour it: the mount is a directory on disk, or with a size a disk image
+// of its own, which no inode count holds, and an unprivileged process makes
+// no setuid file or device in it, so nosuid and nodev hold already.
 func tmpfsOption(m *mountRec, o string) error {
 	k, v, _ := strings.Cut(o, "=")
 	switch k {
 	case "", "nosuid", "nodev":
+	case "size":
+		n, err := tmpfsSize(v)
+		if err != nil {
+			return err
+		}
+		m.Size = n
 	case "rw":
 		m.RW = true
 	case "ro":
@@ -2474,16 +2516,47 @@ func tmpfsOption(m *mountRec, o string) error {
 			m.GID = &id
 		}
 	default:
-		return unsupported("tmpfs mount option %q is not supported: the mount is a directory, which no size or inode count holds", o)
+		return unsupported("tmpfs mount option %q is not supported: the mount is a directory or a disk image, which no inode count holds", o)
 	}
 	return nil
+}
+
+// tmpfsSize reads a tmpfs size as Linux does: bytes, with an optional k, m,
+// g, t, p or e for a binary multiple, or a percentage of the machine's
+// memory. 0 is no limit.
+func tmpfsSize(v string) (int64, error) {
+	bad := invalid("invalid tmpfs size %q", v)
+	if num, ok := strings.CutSuffix(v, "%"); ok {
+		n, err := strconv.ParseUint(num, 10, 32)
+		if err != nil {
+			return 0, bad
+		}
+		return int64(memTotal() / 100 * n), nil
+	}
+	num, shift := v, 0
+	if i := len(v) - 1; i > 0 {
+		if j := strings.IndexByte("kmgtpe", v[i]|0x20); j >= 0 {
+			num, shift = v[:i], 10*(j+1)
+		}
+	}
+	n, err := strconv.ParseUint(num, 10, 63)
+	if err != nil || n > (1<<63-1)>>shift {
+		return 0, bad
+	}
+	return int64(n << shift), nil
 }
 
 // makeTmpfs makes the directory of tmpfs mount m, world-writable and
 // sticky as a tmpfs is unless its mode says otherwise, and owned, as the
 // container sees it, by the uid and gid its options name, root otherwise.
+// A mount of a size is a new, empty disk image's volume, attached there,
+// whose free space is the size.
 func makeTmpfs(m mountRec) error {
-	if err := os.MkdirAll(m.Source, 0o700); err != nil {
+	if m.Size > 0 {
+		if err := diskimage.FreshSized(tmpfsImage(m.Source), m.Source, "fws-tmpfs", m.Size); err != nil {
+			return fmt.Errorf("make the tmpfs at %s: %v", m.Destination, err)
+		}
+	} else if err := os.MkdirAll(m.Source, 0o700); err != nil {
 		return err
 	}
 	mode := os.FileMode(0o777) | os.ModeSticky
@@ -2504,6 +2577,19 @@ func makeTmpfs(m mountRec) error {
 		gid = int(*m.GID)
 	}
 	return image.RecordOwner(m.Source, uid, gid)
+}
+
+// tmpfsImage is the disk image of a tmpfs mount of a size whose volume is
+// attached at source.
+func tmpfsImage(source string) string { return source + ".sparseimage" }
+
+// detachTmpfs detaches the disk image of tmpfs mount m, where it has one
+// attached.
+func detachTmpfs(m mountRec) error {
+	if m.Type != mount.TypeTmpfs || m.Size == 0 || !diskimage.MountedAt(m.Source) {
+		return nil
+	}
+	return diskimage.Detach(m.Source)
 }
 
 // checkMAC refuses a MAC address a client sets: the engine gives each

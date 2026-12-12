@@ -396,7 +396,9 @@ flowchart TD
 4. **Images with their own expressions** pin their releases where the
    [pins table](#nix-expressions-and-pinned-releases) says: MySQL and
    MariaDB, Kubernetes (with the kind node's tag and crictl's module
-   version), etcd, Rust (with `RUST_VERSION` in its spec), ClickHouse's
+   version), etcd, Rust (with `RUST_VERSION` in its spec), Go (with
+   `GOLANG_VERSION` in its spec), Temurin, Maven and Gradle (with
+   `GRADLE_VERSION` in its spec), ClickHouse's
    and OpenSearch's image files, and Playwright, whose `BROWSERS` MUST
    name the revisions that release's `browsers.json` names.
 
@@ -627,8 +629,11 @@ flowchart LR
 3. **Builds the shared parts**: `dash` (every image's `/bin/sh`),
    `iana-etc` (`/etc/services` and `/etc/protocols`), `cacert` (Mozilla's
    CA bundle), the command sets `busybox_pkgs` and `base_pkgs`, and the C
-   toolchain `toolchain_args` (nixpkgs' clang with ld64 and the macOS SDK,
-   cctools, GNU make, `gcc`/`g++` links to clang, `SDKROOT`).
+   toolchain `toolchain_args` (nixpkgs' clang with ld64 and the macOS SDK
+   of `images/macos-sdk.nix`, which puts back what nixpkgs removes from
+   Apple's, cctools, LLVM's `dsymutil`, GNU make, `gcc`/`g++` links to
+   clang, and the variables that name the SDK: `SDKROOT`, and
+   `DEVELOPER_DIR_` with the wrappers' target, which the wrappers read).
 4. **Builds each image** with the same few lines:
 
    ```bash
@@ -655,13 +660,18 @@ flowchart LR
    run neither wrote nor kept, which is how an image the catalog drops
    leaves `OUT`.
 
-Two other modes serve CI:
+Three other modes serve CI:
 
 - `--inputs` prints every file the build reads: the script, `go.mod`,
   `go.sum`, `git ls-files images`, and the module's Go sources that
   `fws-mkimage`, `fws-kube-proxy` and `./images/...` compile. CI keys the
   archives' cache on their content, so a new file an image reads MUST be
   under `images/` or in a Go package an image program imports.
+- `--mkimage-digest` prints the digest of the `fws-mkimage` the build
+  makes, an input of every archive. CI restores only an earlier catalog
+  made by the same `fws-mkimage`: no archive of another is kept. The
+  build turns off Go's VCS stamping and trims build paths (`GOFLAGS`), so
+  the same sources make the same binaries, commit after commit.
 - `--prebuilt GROUP` builds a group of the packages no binary cache holds
   for darwin, and `--prebuilt-derivations GROUP` prints their
   derivations, on which CI keys each group's cache:
@@ -694,6 +704,9 @@ Every package is pinned, so a rebuild makes the same images:
 | `images/kubernetes/*.nix` | Kubernetes (`version`, `KUBE_GIT_COMMIT`), the darwin-patched kubelet (`kubelet-darwin.patch`), go-runner and pause (`version`) |
 | `images/etcd/etcd.nix` | etcd's `version`, source `hash` and the three `vendorHashes` |
 | `images/rust/rust.nix` | Rust's `version`, its release `date` and each component's digest from the release's channel manifest |
+| `images/golang/go.nix` | each Go minor release's newest `version` and the `sha256` go.dev publishes for its macOS archive |
+| `images/eclipse-temurin/temurin.nix` | each JDK line's newest Temurin release (`tag`, `file`) and the `sha256` Adoptium publishes for it, and from 25 on that of its separate jmods archive (`jmods`) |
+| `images/maven/maven.nix`, `images/gradle/gradle.nix` | Maven's and Gradle's `version` and the digest Apache and Gradle publish |
 | `images/clickhouse/docker.nix`, `images/opensearch/docker.nix` | the official images' own files (entrypoint scripts, configuration) at the release, and OpenSearch's minimal distribution and security plugin |
 | `images/node/yarn.nix` | Yarn 1 without a Node.js of its own, for `fws/node:22` and `:24` |
 | `scripts/build-images.sh` | Playwright (`pw_version`, and each browser's revision and digest under `BROWSERS`), the Lambda Java runtime's jars and digests under `JARS`, Ryuk's commit (`ryuk_commit`), crictl's module version, and the Python, Node.js and Lambda releases its loops build |

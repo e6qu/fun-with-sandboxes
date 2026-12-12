@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strconv"
-	"syscall"
+
+	"github.com/e6qu/fun-with-sandboxes/internal/diskimage"
 )
 
 // makeQuotaRoot puts a root of a size quota on a sparse APFS disk image of
@@ -17,14 +17,8 @@ func makeQuotaRoot(dir, staged, root string, quota int64) error {
 	if err != nil {
 		return err
 	}
-	// APFS keeps a few megabytes of its own on any volume.
-	size := used + quota + 32<<20
-	img := quotaImage(dir)
-	if out, err := exec.Command("hdiutil", "create", "-quiet", "-type", "SPARSE", "-fs", "APFS", "-volname", "fws-root",
-		// hdiutil's "b" is a 512-byte sector, not a byte: the size goes in
-		// kilobytes.
-		"-size", strconv.FormatInt((size+1023)/1024, 10)+"k", img).CombinedOutput(); err != nil {
-		return fmt.Errorf("create the root's disk image: %v: %s", err, out)
+	if err := diskimage.Create(quotaImage(dir), "fws-root", used+quota+diskimage.Pad); err != nil {
+		return fmt.Errorf("create the root's disk image: %v", err)
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
@@ -44,26 +38,19 @@ func makeQuotaRoot(dir, staged, root string, quota int64) error {
 // attachQuotaRoot attaches a container's root disk image at root, unless it
 // is attached there already, as after an engine restart without a reboot.
 func attachQuotaRoot(dir, root string) error {
-	if mounted(dir, root) {
+	if diskimage.Mounted(dir, root) {
 		return nil
 	}
-	if out, err := exec.Command("hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-owners", "on",
-		"-mountpoint", root, quotaImage(dir)).CombinedOutput(); err != nil {
-		return fmt.Errorf("attach the root's disk image: %v: %s", err, out)
+	if err := diskimage.Attach(quotaImage(dir), root); err != nil {
+		return fmt.Errorf("attach the root's disk image: %v", err)
 	}
 	return nil
 }
 
 // detachQuotaRoot detaches the disk image at root.
 func detachQuotaRoot(root string) error {
-	if out, err := exec.Command("hdiutil", "detach", "-quiet", "-force", root).CombinedOutput(); err != nil {
-		return fmt.Errorf("detach the root's disk image: %v: %s", err, out)
+	if err := diskimage.Detach(root); err != nil {
+		return fmt.Errorf("detach the root's disk image: %v", err)
 	}
 	return nil
-}
-
-// mounted reports whether root is a mount point below dir.
-func mounted(dir, root string) bool {
-	var a, b syscall.Stat_t
-	return syscall.Stat(dir, &a) == nil && syscall.Stat(root, &b) == nil && a.Dev != b.Dev
 }

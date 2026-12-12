@@ -1,0 +1,77 @@
+# shellcheck shell=sh
+# /etc/mavenrc, which mvn sources unless MAVEN_SKIP_RC is set.
+#
+# A container reaches the internet only through its stack's egress proxy,
+# which fws names in HTTPS_PROXY and HTTP_PROXY, and neither the JVM nor
+# Maven reads a proxy from the environment. So mvn gets Maven's global
+# settings ($MAVEN_HOME/conf/settings.xml) with that proxy added as the
+# first active one, in a file of the user's under TMPDIR, as
+# --global-settings. A command line that names global settings of its own
+# keeps them.
+fws_proxy=${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}
+fws_gs=
+for fws_arg in "$@"; do
+  case $fws_arg in
+  -gs | --global-settings | --global-settings=*) fws_gs=1 ;;
+  esac
+done
+if [ -n "$fws_proxy" ] && [ -z "$fws_gs" ] && [ -f "${MAVEN_HOME:-/usr/share/maven}/conf/settings.xml" ]; then
+  fws_rest=${fws_proxy#*://}
+  fws_rest=${fws_rest%%/*}
+  fws_user=
+  fws_pass=
+  case $fws_rest in
+  *@*)
+    fws_cred=${fws_rest%@*}
+    fws_rest=${fws_rest##*@}
+    # The user is a member's address, whose colons, in IPv6, the URL
+    # escapes.
+    fws_user=$(printf '%s' "${fws_cred%%:*}" | sed 's/%3[Aa]/:/g; s/%25/%/g')
+    fws_pass=${fws_cred#*:}
+    ;;
+  esac
+  fws_host=${fws_rest%:*}
+  fws_port=${fws_rest##*:}
+  fws_host=${fws_host#[}
+  fws_host=${fws_host%]}
+  # NO_PROXY's names and prefixes as Maven's nonProxyHosts: a domain's
+  # leading dot as a wildcard, and an IPv4 prefix of whole octets as the
+  # octets before a wildcard.
+  fws_non=$(printf '%s' "${NO_PROXY:-${no_proxy:-}}" | tr ',' '\n' | sed -E \
+    -e 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+    -e 's/^\./*./' \
+    -e 's#^([0-9]+)\.[0-9]+\.[0-9]+\.[0-9]+/8$#\1.*#' \
+    -e 's#^([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+/16$#\1.*#' \
+    -e 's#^([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+/24$#\1.*#' \
+    -e '/^$/d' | paste -s -d '|' -)
+  fws_xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+  fws_entry=
+  for fws_protocol in https http; do
+    fws_entry="$fws_entry<proxy><id>fws-egress-$fws_protocol</id><active>true</active><protocol>$fws_protocol</protocol>"
+    fws_entry="$fws_entry<host>$(fws_xml "$fws_host")</host><port>$(fws_xml "$fws_port")</port>"
+    if [ -n "$fws_user" ]; then
+      fws_entry="$fws_entry<username>$(fws_xml "$fws_user")</username><password>$(fws_xml "$fws_pass")</password>"
+    fi
+    fws_entry="$fws_entry<nonProxyHosts>$(fws_xml "$fws_non")</nonProxyHosts></proxy>"
+  done
+  fws_file=${TMPDIR:-/tmp}/fws-maven-settings-$(id -u).xml
+  # The proxy goes first in the settings' own proxies, outside comments,
+  # or in proxies of its own before the settings close. The file is
+  # written whole and renamed, as mvn may run twice at once.
+  if awk -v entry="$fws_entry" '
+    !done && !comment && /^[[:space:]]*<proxies>/ { print; print entry; done = 1; next }
+    !done && /^[[:space:]]*<\/settings>/ { print "<proxies>" entry "</proxies>"; done = 1 }
+    { line = $0
+      while (line != "") {
+        if (comment) { i = index(line, "-->"); if (!i) break; comment = 0; line = substr(line, i + 3) }
+        else { i = index(line, "<!--"); if (!i) break; comment = 1; line = substr(line, i + 4) }
+      }
+      print }
+  ' "${MAVEN_HOME:-/usr/share/maven}/conf/settings.xml" > "$fws_file.$$" && mv -f "$fws_file.$$" "$fws_file"; then
+    MAVEN_ARGS="--global-settings $fws_file${MAVEN_ARGS:+ $MAVEN_ARGS}"
+  else
+    rm -f "$fws_file.$$"
+  fi
+fi
+unset fws_proxy fws_gs fws_arg fws_rest fws_user fws_pass fws_cred fws_host fws_port fws_non fws_entry fws_protocol fws_file
+unset -f fws_xml

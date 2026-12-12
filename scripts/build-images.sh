@@ -11,7 +11,8 @@
 #
 # build-images.sh --inputs prints the files the build reads: this script,
 # images/, and the Go sources of every package it compiles, so CI can key
-# the archives on their content.
+# the archives on their content, and build-images.sh --mkimage-digest the
+# digest of the fws-mkimage it builds, which CI keys an earlier catalog on.
 set -euo pipefail
 
 # nixpkgs-26.05-darwin as of 2026-11-19, pinned, so a rebuild makes the
@@ -55,7 +56,25 @@ retry_net() {
 nix=(retry_net nix --extra-experimental-features 'nix-command flakes')
 servers=(--impure -f "$here/images/servers.nix" --argstr nixpkgs "$nixpkgs")
 catalog=(--impure -f "$here/images/catalog" --argstr unstable "$unstable")
+# A binary the build makes is an input of the images that carry it, and
+# fws-mkimage, which hashes itself, of every image (fws-mkimage -reuse):
+# Go stamps a build in a git checkout with its commit, and the build's
+# directory into its file names, so every commit made every image anew
+# and no earlier archive was ever kept. A build here is the same for the
+# same sources.
+export GOFLAGS="-buildvcs=false -trimpath"
 case "${1:-}" in
+--mkimage-digest)
+  # The digest of fws-mkimage as the build makes it, which CI keys the
+  # earlier catalog it restores on: one that another fws-mkimage made has
+  # no archive this build keeps, and would only fill the disk.
+  cd "$here"
+  d=$(mktemp -d)
+  go build -o "$d/fws-mkimage" ./cmd/fws-mkimage
+  shasum -a 256 "$d/fws-mkimage" | cut -d' ' -f1
+  rm -rf "$d"
+  exit
+  ;;
 --inputs)
   cd "$here"
   {
@@ -109,7 +128,7 @@ case "${1:-}" in
   exit
   ;;
 esac
-out=${1:?usage: build-images.sh OUTPUT_DIR | --prebuilt-derivations GROUP | --prebuilt GROUP}
+out=${1:?usage: build-images.sh OUTPUT_DIR | --inputs | --mkimage-digest | --prebuilt-derivations GROUP | --prebuilt GROUP}
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$out"
@@ -179,6 +198,12 @@ cat_out() { NIXPKGS_ALLOW_UNFREE=1 "${nix[@]}" build --no-link --print-out-paths
 NIXPKGS_ALLOW_UNFREE=1 "${nix[@]}" build --impure --no-link --keep-going \
   --expr "builtins.attrValues (import $here/images/catalog { unstable = \"$unstable\"; })"
 
+# Adoptium's JDKs next, side by side: their builds link the runtime image
+# again and check it (images/eclipse-temurin/temurin.nix), and fail in
+# minutes rather than after the hour of images built before Java's.
+"${nix[@]}" build --impure --no-link --keep-going --expr \
+  "map (major: import $here/images/eclipse-temurin/temurin.nix { nixpkgs = \"$nixpkgs\"; inherit major; }) [ \"17\" \"21\" \"25\" ]"
+
 # Every catalog image carries a shell of its own at /bin/sh: the loader
 # drops the container library from Apple's shells, and with it from what
 # system(), popen() and package managers run through them.
@@ -205,8 +230,16 @@ deps_of() {
 # reads /proc/net/tcp on Linux. These come before the image's own
 # arguments, where a later -link or -file of the same path wins, so an
 # image's /bin/sh=bash stands over the dash default.
+# fws-mkimage stages each image's closure as clones of the store's files,
+# which APFS makes only within a volume: its temporary files go on the
+# store's volume where a directory there is writable, as CI makes
+# /nix/var/fws-mkimage, and are copied elsewhere.
+mkimage_tmp=${TMPDIR:-/tmp}
+if [ -d /nix/var/fws-mkimage ] && [ -w /nix/var/fws-mkimage ]; then
+  mkimage_tmp=/nix/var/fws-mkimage
+fi
 mkimage() {
-  "$build/fws-mkimage" -reuse -pkg "$dash" -link /bin/sh=dash -file "/bin/nc=$build/nc" \
+  TMPDIR=$mkimage_tmp "$build/fws-mkimage" -reuse -pkg "$dash" -link /bin/sh=dash -file "/bin/nc=$build/nc" \
     -file "/etc/services=$iana/etc/services" -file "/etc/protocols=$iana/etc/protocols" "$@"
 }
 
@@ -253,15 +286,30 @@ done
 # make. The wrappers are bash scripts, run by the image's /bin/bash, which
 # name the compiler, the linker and the SDK by store path, as the container
 # library finds them in the root. gcc and g++ name clang, as macOS's do, for
-# Makefiles that take make's default CXX, such as gyp's.
+# Makefiles that take make's default CXX, such as gyp's. dsymutil, LLVM's,
+# from the bintools behind the wrappers, is on PATH as Xcode's tools put it:
+# Go's linker runs it after each link through clang, as cgo's are, and
+# fails without it.
 cc=$(pkg_with stdenv.cc clang)
+bintools=$(pkg_with stdenv.cc.bintools.bintools dsymutil)
 cctools=$(pkg_with cctools lipo)
 gnumake=$(pkg_with gnumake make)
-# The SDK the wrappers fall back to, which SDKROOT names for the tools that
-# ask xcrun, absent here, for one otherwise: rustc warns at each link.
-sdk=$("${nix[@]}" build --no-link --print-out-paths "$nixpkgs#stdenv.cc.fallback_sdk")
+# The SDK is nixpkgs' with what nixpkgs removes from Apple's put back
+# (images/macos-sdk.nix), so that -lresolv, -lz and the like link against
+# macOS's own libraries. The wrappers take it from DEVELOPER_DIR_ and their
+# target, which the image sets, and fall back to nixpkgs' otherwise; SDKROOT
+# names it for the tools that ask xcrun, absent here, for one otherwise:
+# rustc warns at each link.
+sdk=$("${nix[@]}" build --impure --no-link --print-out-paths -f images/macos-sdk.nix --argstr nixpkgs "$nixpkgs")
 sdkroot=$sdk/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
-toolchain_args=(-pkg "$cctools" -pkg "$gnumake" -pkg "$cc" -link "/bin/gcc=clang" -link "/bin/g++=clang++" -env "SDKROOT=$sdkroot")
+developer_dir=$(grep -o 'DEVELOPER_DIR_[A-Za-z0-9_]*' "$cc/nix-support/darwin-sdk-setup.bash" | sort -u)
+if ! [[ $developer_dir =~ ^DEVELOPER_DIR_[A-Za-z0-9_]+$ ]]; then
+  echo "the wrappers' SDK variable is not one name: $developer_dir" >&2
+  exit 1
+fi
+toolchain_args=(-pkg "$cctools" -pkg "$gnumake" -pkg "$cc" -link "/bin/gcc=clang" -link "/bin/g++=clang++"
+  -link "/bin/dsymutil=..$bintools/bin/dsymutil"
+  -env "SDKROOT=$sdkroot" -env "$developer_dir=$sdk")
 
 for v in 16 18; do
   pg=$(pkg_with "postgresql_$v" postgres)
@@ -583,7 +631,7 @@ for v in 22 24 26; do
   p=${!p}
   node_pkgs=("$p")
   if [ "$v" -lt 25 ]; then node_pkgs+=("$yarn"); fi
-  closure "${node_tools[@]}" "$cctools" "$gnumake" "$cc" "${node_pkgs[@]}" > "$build/node$v.closure"
+  closure "${node_tools[@]}" "$cctools" "$gnumake" "$cc" "$bintools" "$sdk" "${node_pkgs[@]}" > "$build/node$v.closure"
   # Node.js's headers where its official images have them, which
   # npm_config_nodedir names to node-gyp, so an addon builds against them
   # rather than headers it downloads.
@@ -617,7 +665,7 @@ mkimage "${acct[@]}" -spec images/bun/image.json -closure "$build/bun.closure" "
 # fws/base's commands and CA bundle. There is no rustup: the toolchain is
 # the release's, for aarch64-apple-darwin alone.
 rust=$(output_with rustc -f images/rust/rust.nix --argstr nixpkgs "$nixpkgs")
-closure "$rust" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" > "$build/rust.closure"
+closure "$rust" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" "$bintools" "$sdk" > "$build/rust.closure"
 rust_args=()
 for p in "${base_pkgs[@]}"; do rust_args+=(-pkg "$p"); done
 for f in "$rust"/bin/*; do rust_args+=(-link "/usr/local/cargo/bin/${f##*/}=../../../..$f"); done
@@ -625,6 +673,58 @@ accounts rust
 mkimage "${acct[@]}" -spec images/rust/image.json -closure "$build/rust.closure" "${rust_args[@]}" "${toolchain_args[@]}" \
   -file "/bin/tar=$build/tar" -link /usr/bin/env=../../bin/env \
   -file "/etc/ssl/certs/ca-certificates.crt=$cacert/etc/ssl/certs/ca-bundle.crt" -link /etc/ssl/cert.pem=certs/ca-certificates.crt -out "$out/rust.tar"
+
+# Go as its official image lays it out: the Go project's release
+# (images/golang) at /usr/local/go, GOPATH at /go, the C toolchain above,
+# which cgo compiles and links with, and fws/base's commands and CA bundle,
+# which go get's git reads. Each minor release the Go project supports gets
+# a tag.
+for v in 1.27 1.26; do
+  go_dist=$(output_with go -f images/golang/go.nix --argstr nixpkgs "$nixpkgs" --argstr minor "$v")
+  closure "$go_dist" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" "$bintools" "$sdk" > "$build/golang$v.closure"
+  go_args=()
+  for p in "${base_pkgs[@]}"; do go_args+=(-pkg "$p"); done
+  accounts golang
+  mkimage "${acct[@]}" -spec images/golang/image.json -tag "fws/golang:$v" -closure "$build/golang$v.closure" \
+    "${go_args[@]}" "${toolchain_args[@]}" -env "GOLANG_VERSION=$(basename "$go_dist" | sed 's/^[^-]*-go-//')" \
+    -link "/usr/local/go=../..$go_dist/go" -file "/bin/tar=$build/tar" -link /usr/bin/env=../../bin/env \
+    -file "/etc/ssl/certs/ca-certificates.crt=$cacert/etc/ssl/certs/ca-bundle.crt" -link /etc/ssl/cert.pem=certs/ca-certificates.crt -out "$out/golang-$v.tar"
+done
+
+# Java as the eclipse-temurin, maven and gradle images lay it out:
+# Adoptium's JDK (images/eclipse-temurin) at /opt/java/openjdk, with
+# fws/base's commands and CA bundle; Maven (images/maven) at
+# /usr/share/maven, given the container's egress proxy by /etc/mavenrc;
+# Gradle (images/gradle) at /opt/gradle, given it by an init script, and
+# its user. The JVM reads no proxy from the environment, so both tools
+# get it from the variables fws sets.
+maven=$(output_with mvn -f images/maven/maven.nix --argstr nixpkgs "$nixpkgs")
+gradle=$(output_with gradle -f images/gradle/gradle.nix --argstr nixpkgs "$nixpkgs")
+java_args=()
+for p in "${base_pkgs[@]}"; do java_args+=(-pkg "$p"); done
+java_args+=(-file "/bin/tar=$build/tar" -link /usr/bin/env=../../bin/env
+  -file "/etc/ssl/certs/ca-certificates.crt=$cacert/etc/ssl/certs/ca-bundle.crt" -link /etc/ssl/cert.pem=certs/ca-certificates.crt)
+for v in 17 21 25; do
+  jdk=$(output_with java -f images/eclipse-temurin/temurin.nix --argstr nixpkgs "$nixpkgs" --argstr major "$v")
+  # The release's tag, as Adoptium names it (jdk-21.0.13.1+2), from the
+  # store path's version (21.0.13.1_2).
+  jdk_args=(-env "JAVA_VERSION=jdk-$(basename "$jdk" | sed 's/^[^-]*-temurin-jdk-//; s/_/+/')" -link "/opt/java/openjdk=../..$jdk")
+  closure "$jdk" "${base_pkgs[@]}" > "$build/temurin$v.closure"
+  accounts eclipse-temurin
+  mkimage "${acct[@]}" -spec images/eclipse-temurin/image.json -tag "fws/eclipse-temurin:$v" -closure "$build/temurin$v.closure" \
+    "${java_args[@]}" "${jdk_args[@]}" -out "$out/eclipse-temurin-$v.tar"
+  if [ "$v" -lt 21 ]; then continue; fi
+  closure "$jdk" "$maven" "${base_pkgs[@]}" > "$build/maven$v.closure"
+  accounts maven
+  mkimage "${acct[@]}" -spec images/maven/image.json -tag "fws/maven:3-eclipse-temurin-$v" -closure "$build/maven$v.closure" \
+    "${java_args[@]}" "${jdk_args[@]}" -link "/usr/share/maven=../..$maven/share/maven" -link /usr/bin/mvn=../share/maven/bin/mvn \
+    -file /etc/mavenrc=images/maven/mavenrc -out "$out/maven-$v.tar"
+  closure "$jdk" "$gradle" "${base_pkgs[@]}" > "$build/gradle$v.closure"
+  accounts gradle gradle 1000 1000 /home/gradle
+  mkimage "${acct[@]}" -spec images/gradle/image.json -tag "fws/gradle:9-jdk$v" -closure "$build/gradle$v.closure" \
+    "${java_args[@]}" "${jdk_args[@]}" -link "/opt/gradle=..$gradle/share/gradle" -link /usr/bin/gradle=../../opt/gradle/bin/gradle \
+    -out "$out/gradle-$v.tar"
+done
 
 gitea=$(cat_with gitea gitea)
 gitea_data=$(cat_out gitea.data)
@@ -799,10 +899,10 @@ mkimage "${acct[@]}" -spec images/base/image.json -closure "$build/base.closure"
 
 # Ryuk, Testcontainers' reaper, built from its 0.14.0 release.
 ryuk_commit=b3726afd6cc2c36628abcc08e9cabac43f587384
-ryuk_src=$(GOFLAGS=-mod=mod go mod download -json "github.com/testcontainers/moby-ryuk@$ryuk_commit" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
+ryuk_src=$(GOFLAGS="$GOFLAGS -mod=mod" go mod download -json "github.com/testcontainers/moby-ryuk@$ryuk_commit" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
 cp -R "$ryuk_src" "$build/ryuk-src"
 chmod -R u+w "$build/ryuk-src"
-(cd "$build/ryuk-src" && GOFLAGS=-mod=mod go build -o "$build/ryuk" .)
+(cd "$build/ryuk-src" && GOFLAGS="$GOFLAGS -mod=mod" go build -o "$build/ryuk" .)
 "$build/fws-mkimage" -reuse -spec images/ryuk/image.json -file "/bin/ryuk=$build/ryuk" \
   -file "/bin/nc=$build/nc" -out "$out/ryuk.tar"
 
@@ -844,10 +944,10 @@ mkimage "${acct[@]}" -spec images/kubelet/image.json -closure "$build/kubelet.cl
 go build -o "$build/kind-node-entry" ./images/kind-node/entry
 # crictl, upstream's, which kind and its users run in a node against the
 # runtime's CRI, built from its module as the release builds it.
-crictl_src=$(GOFLAGS=-mod=mod go mod download -json "sigs.k8s.io/cri-tools@v1.37.0" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
+crictl_src=$(GOFLAGS="$GOFLAGS -mod=mod" go mod download -json "sigs.k8s.io/cri-tools@v1.37.0" | sed -n 's/.*"Dir": "\(.*\)",/\1/p')
 cp -R "$crictl_src" "$build/crictl-src"
 chmod -R u+w "$build/crictl-src"
-(cd "$build/crictl-src" && CGO_ENABLED=0 GOFLAGS=-mod=mod go build -o "$build/crictl" ./cmd/crictl)
+(cd "$build/crictl-src" && CGO_ENABLED=0 GOFLAGS="$GOFLAGS -mod=mod" go build -o "$build/crictl" ./cmd/crictl)
 gnutar=$(pkg_with gnutar tar)
 k8s_version=$("$k8s/bin/kubeadm" version -o short)
 "$k8s/bin/kubeadm" config images list --kubernetes-version="$k8s_version" > "$build/kubeadm-images"

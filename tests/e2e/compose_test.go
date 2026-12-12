@@ -251,7 +251,8 @@ func TestComposeWatch(t *testing.T) {
 
 // A service runs under the engine's init, in its own UTS namespace with a
 // domain name, with supplementary groups, a /dev/shm of the size it asks
-// for, and its post_start hook run.
+// for, a tmpfs of the size it asks for, its post_start hook run, and its
+// deploy section's memory limit and reservation held.
 func TestComposeServiceSettings(t *testing.T) {
 	p := newProject(t, "e2e-settings", map[string]string{
 		"compose.yaml": `services:
@@ -262,6 +263,13 @@ func TestComposeServiceSettings(t *testing.T) {
     domainname: example.com
     group_add: [nobody, "777"]
     shm_size: 4mb
+    tmpfs: ["/scratch:size=4m"]
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+        reservations:
+          memory: 64m
     command: ["python3", "-c", "import os, time; open('/tmp/ppid', 'w').write(str(os.getppid())); time.sleep(600)"]
     post_start:
       - command: ["python3", "-c", "open('/tmp/post_start', 'w').write('ran')"]
@@ -271,6 +279,8 @@ func TestComposeServiceSettings(t *testing.T) {
 	// The segments are untracked: Python's resource tracker, a process of
 	// its own that outlives the probe as it would in Docker, complains on
 	// standard error of the segment whose creation failed.
+	// The tmpfs is written a megabyte at a time: APFS refuses one write
+	// that would take most of what a volume has left (docs/USAGE.md).
 	const probe = `import ctypes, os, socket, errno
 from multiprocessing import shared_memory
 print("ppid", open("/tmp/ppid").read())
@@ -287,21 +297,43 @@ except OSError as e:
     print("shm", errno.errorcode[e.errno])
 first.close()
 first.unlink()
+with open("/scratch/a", "wb") as f:
+    for _ in range(3):
+        f.write(bytes(1 << 20))
+try:
+    with open("/scratch/b", "wb") as f:
+        for _ in range(2):
+            f.write(bytes(1 << 20))
+    print("tmpfs", "fits")
+except OSError as e:
+    print("tmpfs", errno.errorcode[e.errno])
 print("post_start", open("/tmp/post_start").read())`
-	want := "ppid 1\ngroups [777, 65534]\nuts web example.com\nhosts web.example.com web\nshm ENOSPC\npost_start ran\n"
+	want := "ppid 1\ngroups [777, 65534]\nuts web example.com\nhosts web.example.com web\nshm ENOSPC\ntmpfs ENOSPC\npost_start ran\n"
 	if got := p.py("app", probe); got != want {
 		t.Errorf("the service saw:\n%s\nwant:\n%s", got, want)
 	}
 	var inspect []struct {
 		HostConfig struct {
-			Init    *bool
-			ShmSize int64
+			Init              *bool
+			ShmSize           int64
+			Memory            int64
+			MemoryReservation int64
 		}
 	}
 	id := strings.TrimSpace(p.must("ps", "-q", "app"))
 	if err := json.Unmarshal([]byte(mustDocker(t, "inspect", id)), &inspect); err != nil || len(inspect) != 1 ||
-		inspect[0].HostConfig.Init == nil || !*inspect[0].HostConfig.Init || inspect[0].HostConfig.ShmSize != 4<<20 {
+		inspect[0].HostConfig.Init == nil || !*inspect[0].HostConfig.Init || inspect[0].HostConfig.ShmSize != 4<<20 ||
+		inspect[0].HostConfig.Memory != 256<<20 || inspect[0].HostConfig.MemoryReservation != 64<<20 {
 		t.Errorf("inspect: %+v, %v", inspect, err)
+	}
+	// A running container's reservation changes, within its limit; the
+	// memory guard reads it each time it chooses a container to pause.
+	mustDocker(t, "update", "--memory-reservation", "128m", id)
+	if s := strings.TrimSpace(mustDocker(t, "inspect", "-f", "{{.HostConfig.MemoryReservation}}", id)); s != "134217728" {
+		t.Errorf("the reservation after an update reads %s", s)
+	}
+	if _, err := docker(t, "update", "--memory-reservation", "512m", id); err == nil || !strings.Contains(err.Error(), "Minimum memory limit can not be less than memory reservation limit") {
+		t.Errorf("a reservation past the limit: %v", err)
 	}
 	// Docker's default /dev/shm is 64 MiB.
 	out := mustDocker(t, "run", "--rm", "fws/python:3.14", "python3", "-c",

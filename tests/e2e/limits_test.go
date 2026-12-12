@@ -409,7 +409,8 @@ func TestLiveRestore(t *testing.T) {
 }
 
 // Without live restore an engine that starts ends the containers an
-// earlier one left running, here one that died without stopping them.
+// earlier one left running, here one that died without stopping them. That
+// one ran without the machine guard, so it refused a memory reservation.
 func TestEngineRestartEndsContainersWithoutLiveRestore(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	root, err := os.MkdirTemp(home, ".nl")
@@ -418,12 +419,16 @@ func TestEngineRestartEndsContainersWithoutLiveRestore(t *testing.T) {
 	}
 	defer os.RemoveAll(root)
 	sock := filepath.Join(home, ".nl.sock")
-	d := startDaemon(t, root, sock)
+	d := startDaemon(t, root, sock, "-machine-guard=false")
 	archive, _ := filepath.Glob(filepath.Join(imagesDir, "*toolbox*.tar"))
 	if len(archive) != 1 {
 		t.Fatalf("toolbox archive: %v", archive)
 	}
 	d.docker("load", "-i", archive[0])
+	// No guard holds a memory reservation, so the engine refuses one.
+	if _, err := dockerAt(t, d.host, "create", "--memory-reservation", "64m", "fws/toolbox:1", "hold"); err == nil || !strings.Contains(err.Error(), "memory reservations are not supported without the machine guard") {
+		t.Errorf("a memory reservation without the machine guard: %v", err)
+	}
 	if s := strings.TrimSpace(d.docker("info", "-f", "{{.LiveRestoreEnabled}}")); s != "false" {
 		t.Fatalf("docker info reports live restore %s", s)
 	}
