@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -89,5 +92,29 @@ func TestLineAndFields(t *testing.T) {
 		if got := FinalPort(bind); got != want {
 			t.Errorf("FinalPort(%q) = %q, want %q", bind, got, want)
 		}
+	}
+}
+
+// influxd answers /ready with 503 while it starts, and 200 once ready.
+func TestReady(t *testing.T) {
+	var ready atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ready" {
+			http.NotFound(w, r)
+		} else if !ready.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+	if Ready(srv.URL) {
+		t.Error("ready while /ready answers 503")
+	}
+	ready.Store(true)
+	if !Ready(srv.URL) {
+		t.Error("not ready once /ready answers 200")
+	}
+	srv.Close()
+	if Ready(srv.URL) {
+		t.Error("ready with no server")
 	}
 }

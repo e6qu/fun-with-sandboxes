@@ -10,7 +10,9 @@ import (
 
 // goModule is a module that needs a module from the Go module proxy and
 // compiles C with cgo, which go reaches through the egress proxy and
-// builds with the image's clang.
+// builds with the image's clang. With cgo, Go's net package, which uuid
+// imports, links libresolv, and the C links zlib, as a cgo binding does:
+// both from macOS, through the SDK's stubs.
 var goModule = map[string]string{
 	"go.mod": `module example.com/hello
 
@@ -24,7 +26,11 @@ github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+
 	"main.go": `package main
 
 /*
+#cgo LDFLAGS: -lz
+#include <zlib.h>
+
 int add(int a, int b) { return a + b; }
+int zlib_major(void) { return zlibVersion()[0] - '0'; }
 */
 import "C"
 
@@ -38,7 +44,7 @@ func double(n int) int { return 2 * n }
 
 func main() {
 	u := uuid.MustParse("f47ac10b-58cc-4372-a567-0e02b2c3d479")
-	fmt.Printf("c says %d, uuid version %d\n", C.add(40, 2), u.Version())
+	fmt.Printf("c says %d, zlib %d, uuid version %d\n", C.add(40, 2), C.zlib_major(), u.Version())
 }
 `,
 	"main_test.go": `package main
@@ -69,7 +75,7 @@ test "$(go env GOTOOLCHAIN GOPATH CGO_ENABLED | tr '\n' ' ')" = "local /go 1 "
 test -z "$(gofmt -l .)"
 go vet ./...
 go test ./...
-go run .`, "go version "+release+" darwin/arm64", "ok  \texample.com/hello", "c says 42, uuid version 4")
+go run .`, "go version "+release+" darwin/arm64", "ok  \texample.com/hello", "c says 42, zlib 1, uuid version 4")
 
 			ctx := t.TempDir()
 			writeTree(t, ctx, goModule)
@@ -89,7 +95,7 @@ CMD ["hello"]
 				t.Fatalf("docker build FROM %s: %v\n%s", image, err, out)
 			}
 			defer docker(t, "rmi", tag)
-			if out := mustDocker(t, "run", "--rm", tag); out != "c says 42, uuid version 4\n" {
+			if out := mustDocker(t, "run", "--rm", tag); out != "c says 42, zlib 1, uuid version 4\n" {
 				t.Errorf("the binary built FROM %s, run in fws/base:1: %q", image, out)
 			}
 		})

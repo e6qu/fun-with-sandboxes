@@ -228,13 +228,18 @@ No entry program.
   so node-gyp builds against the image's headers in
   `/usr/local/include/node`; `NODE_USE_ENV_PROXY=1`, so Node.js's own
   `fetch`, corepack's included, goes through the egress proxy;
-  `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`; `SDKROOT` at the
-  macOS SDK.
+  `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`; `SDKROOT` and
+  `DEVELOPER_DIR_aarch64_apple_darwin`, which the compiler's wrapper
+  reads, at the macOS SDK.
 - **Contents:** `node`, `npm` and `npx`, and on 22 and 24 `corepack` and
   Yarn 1 (Node.js 25 and its images dropped them), in `/bin` and
   `/usr/local/bin`; `fws/base`'s commands; `python3`; nixpkgs' clang with
   ld64 and the macOS SDK, cctools' `libtool`, `lipo` and `otool`, GNU
-  `make`, and `gcc` and `g++` naming clang; the CA bundle.
+  `make`, and `gcc` and `g++` naming clang; the CA bundle. The SDK is
+  Apple's, as nixpkgs packages it, with what nixpkgs takes out put back
+  (`libresolv`, `zlib`, `libiconv`, `libxml2`, SQLite and the rest), so
+  `-lresolv` and `-lz` link against macOS's own libraries, as with Xcode;
+  C++ compiles and links with nixpkgs' libc++.
 - **Differs:** node-gyp is nixpkgs' build, which takes a fixed Xcode
   version rather than ask `xcodebuild`; there is no Xcode, `xcrun` or
   Swift.
@@ -257,8 +262,8 @@ No entry program.
 
 - **Env:** `PATH` led by `/usr/local/cargo/bin`, then Debian's;
   `CARGO_HOME=/usr/local/cargo`, `RUST_VERSION=1.100.0`, the three CA
-  variables, and `SDKROOT` at the macOS SDK, which rustc's link and the cc
-  crate find.
+  variables, and the macOS SDK's two variables, as `fws/node` has them,
+  which rustc's link and the cc crate find.
 - **Contents:** the release's own macOS build (`rustc`, `cargo`, the
   standard library, `rustfmt`, `clippy`) in `CARGO_HOME`'s `bin`; the C
   toolchain `fws/node` has; `fws/base`'s commands; the CA bundle.
@@ -272,8 +277,9 @@ No entry program.
 
 - **Env:** `PATH` led by `/go/bin` and `/usr/local/go/bin`, then
   Debian's; `GOPATH=/go`, `GOTOOLCHAIN=local`, `GOLANG_VERSION`, the
-  three CA variables, and `SDKROOT` at the macOS SDK. `go` fetches
-  modules through the egress proxy, which it finds in `HTTPS_PROXY`.
+  three CA variables, and the macOS SDK's two variables, as `fws/node`
+  has them. `go` fetches modules through the egress proxy, which it finds
+  in `HTTPS_PROXY`.
 - **Contents:** the Go project's own macOS build at `/usr/local/go`; the
   C toolchain `fws/node` has, which cgo compiles and links with; `fws/base`'s
   commands; the CA bundle.
@@ -592,8 +598,11 @@ No entry program.
   `/etc/defaults/influxdb2/config.yml` (bolt and engine paths under
   `/var/lib/influxdb2`); executable `*.sh` scripts in
   `/docker-entrypoint-initdb.d` run against the setup server.
-- **Differs:** none in behaviour; a failed setup removes the half-made
-  database so the next start sets up again, as the official script does.
+- **Differs:** the setup server counts as up once `/ready` answers too,
+  not only `influx ping` (`/health`), which answers while influxd's
+  migrations still run and its API answers 503; a failed setup removes
+  the half-made database so the next start sets up again, as the
+  official script does.
 
 ### fws/opensearch
 

@@ -64,34 +64,27 @@ func Fresh(img, dir, volname string, size int64) error {
 var overhead sync.Map
 
 // FreshSized attaches at dir a new disk image, img, whose volume has size
-// bytes free, to within a megabyte. APFS keeps room of its own, which
-// grows with the volume: the first image of a size is made with room to
-// spare, its overhead measured, and the image made again with that
-// overhead beside the size; later ones of the size are made so at once.
+// bytes free, to within a megabyte and never fewer (fit). The first image
+// of a size starts from Pad beside it; later ones from the overhead the
+// last one measured.
 func FreshSized(img, dir, volname string, size int64) error {
 	pad := int64(Pad)
 	if o, ok := overhead.Load(size); ok {
 		pad = o.(int64)
 	}
-	for try := 0; ; try++ {
-		if err := Fresh(img, dir, volname, size+pad); err != nil {
-			return err
+	pad, err := fit(size, pad, func(n int64) (int64, error) {
+		if err := Fresh(img, dir, volname, n); err != nil {
+			return 0, err
 		}
 		var st syscall.Statfs_t
 		if err := syscall.Statfs(dir, &st); err != nil {
-			return err
+			return 0, err
 		}
-		free := int64(st.Bavail) * int64(st.Bsize)
-		if free >= size && free-size < 1<<20 {
-			overhead.Store(size, pad)
-			return nil
-		}
-		pad += size - free
-		if try == 1 {
-			// Close enough: the next image of the size is made with the
-			// overhead measured now, and a block more.
-			overhead.Store(size, pad+4096)
-			return nil
-		}
+		return int64(st.Bavail) * int64(st.Bsize), nil
+	})
+	if err != nil {
+		return err
 	}
+	overhead.Store(size, pad)
+	return nil
 }

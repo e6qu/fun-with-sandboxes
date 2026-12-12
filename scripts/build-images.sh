@@ -271,11 +271,21 @@ done
 cc=$(pkg_with stdenv.cc clang)
 cctools=$(pkg_with cctools lipo)
 gnumake=$(pkg_with gnumake make)
-# The SDK the wrappers fall back to, which SDKROOT names for the tools that
-# ask xcrun, absent here, for one otherwise: rustc warns at each link.
-sdk=$("${nix[@]}" build --no-link --print-out-paths "$nixpkgs#stdenv.cc.fallback_sdk")
+# The SDK is nixpkgs' with what nixpkgs removes from Apple's put back
+# (images/macos-sdk.nix), so that -lresolv, -lz and the like link against
+# macOS's own libraries. The wrappers take it from DEVELOPER_DIR_ and their
+# target, which the image sets, and fall back to nixpkgs' otherwise; SDKROOT
+# names it for the tools that ask xcrun, absent here, for one otherwise:
+# rustc warns at each link.
+sdk=$("${nix[@]}" build --impure --no-link --print-out-paths -f images/macos-sdk.nix --argstr nixpkgs "$nixpkgs")
 sdkroot=$sdk/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
-toolchain_args=(-pkg "$cctools" -pkg "$gnumake" -pkg "$cc" -link "/bin/gcc=clang" -link "/bin/g++=clang++" -env "SDKROOT=$sdkroot")
+developer_dir=$(grep -o 'DEVELOPER_DIR_[A-Za-z0-9_]*' "$cc/nix-support/darwin-sdk-setup.bash" | sort -u)
+if ! [[ $developer_dir =~ ^DEVELOPER_DIR_[A-Za-z0-9_]+$ ]]; then
+  echo "the wrappers' SDK variable is not one name: $developer_dir" >&2
+  exit 1
+fi
+toolchain_args=(-pkg "$cctools" -pkg "$gnumake" -pkg "$cc" -link "/bin/gcc=clang" -link "/bin/g++=clang++"
+  -env "SDKROOT=$sdkroot" -env "$developer_dir=$sdk")
 
 for v in 16 18; do
   pg=$(pkg_with "postgresql_$v" postgres)
@@ -597,7 +607,7 @@ for v in 22 24 26; do
   p=${!p}
   node_pkgs=("$p")
   if [ "$v" -lt 25 ]; then node_pkgs+=("$yarn"); fi
-  closure "${node_tools[@]}" "$cctools" "$gnumake" "$cc" "${node_pkgs[@]}" > "$build/node$v.closure"
+  closure "${node_tools[@]}" "$cctools" "$gnumake" "$cc" "$sdk" "${node_pkgs[@]}" > "$build/node$v.closure"
   # Node.js's headers where its official images have them, which
   # npm_config_nodedir names to node-gyp, so an addon builds against them
   # rather than headers it downloads.
@@ -631,7 +641,7 @@ mkimage "${acct[@]}" -spec images/bun/image.json -closure "$build/bun.closure" "
 # fws/base's commands and CA bundle. There is no rustup: the toolchain is
 # the release's, for aarch64-apple-darwin alone.
 rust=$(output_with rustc -f images/rust/rust.nix --argstr nixpkgs "$nixpkgs")
-closure "$rust" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" > "$build/rust.closure"
+closure "$rust" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" "$sdk" > "$build/rust.closure"
 rust_args=()
 for p in "${base_pkgs[@]}"; do rust_args+=(-pkg "$p"); done
 for f in "$rust"/bin/*; do rust_args+=(-link "/usr/local/cargo/bin/${f##*/}=../../../..$f"); done
@@ -647,7 +657,7 @@ mkimage "${acct[@]}" -spec images/rust/image.json -closure "$build/rust.closure"
 # a tag.
 for v in 1.27 1.26; do
   go_dist=$(output_with go -f images/golang/go.nix --argstr nixpkgs "$nixpkgs" --argstr minor "$v")
-  closure "$go_dist" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" > "$build/golang$v.closure"
+  closure "$go_dist" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" "$sdk" > "$build/golang$v.closure"
   go_args=()
   for p in "${base_pkgs[@]}"; do go_args+=(-pkg "$p"); done
   accounts golang
