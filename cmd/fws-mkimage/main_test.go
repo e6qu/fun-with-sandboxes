@@ -148,6 +148,10 @@ func TestRewriteShebangs(t *testing.T) {
 	wrapper := write("bbb-wrap/bin/tool", "#!/nix/store/ccc-bash-5/bin/bash -e\nexec \"/nix/store/bbb-wrap/bin/.tool-wrapped\" \"$@\"\n")
 	perl := write("ddd/bin/script", "#!/nix/store/eee-perl/bin/perl\nprint 1\n")
 	plain := write("fff/bin/data", "not a script\n")
+	empty := write("fff/share/empty", "")
+	short := write("fff/share/short", "#!/nix")
+	sh := write("fff/bin/sh-script", "#!/bin/sh\necho /nix/store/x\n")
+	bare := write("ggg/bin/bare", "#!/nix/store/ccc-bash-5/bin/bash")
 	if err := rewriteShebangs(stage, overlay); err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +164,10 @@ func TestRewriteShebangs(t *testing.T) {
 		wrapper: "#!/bin/bash -e\nexec \"${SANDBOX_ROOT}/nix/store/bbb-wrap/bin/.tool-wrapped\" \"$@\"\n",
 		perl:    "#!/nix/store/eee-perl/bin/perl\nprint 1\n",
 		plain:   "not a script\n",
+		empty:   "",
+		short:   "#!/nix",
+		sh:      "#!/bin/sh\necho /nix/store/x\n",
+		bare:    "#!/bin/bash\n",
 	} {
 		if b, _ := os.ReadFile(p); string(b) != want {
 			t.Errorf("%s reads %q, want %q", p, b, want)

@@ -249,7 +249,11 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   its runner, stuck as the job ended, sent no log at all: the build's
   output and Nix's logs are now kept on the store's volume and uploaded
   when it fails, and the JDKs, whose build checks what it changes, are
-  built ahead of the images.
+  built ahead of the images. The fault came back as a read: fws-mkimage
+  read the whole of every file of each image's closure to look for a
+  `#!` line, the toolchain images' macOS SDK included, and the read of a
+  header that the images before it had read failed with `EILSEQ`. It now
+  reads a file's first bytes, and the rest only of a script.
 - InfluxDB's entrypoint, as the official script does, took the setup
   server as up once `influx ping` answered, which `/health` does as soon
   as influxd listens: on a slow start, setup asked while the migrations

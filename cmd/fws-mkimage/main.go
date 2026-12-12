@@ -668,8 +668,8 @@ func rewriteShebangs(stage, overlay string) error {
 		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
-		b, err := os.ReadFile(p)
-		if err != nil || !bytes.HasPrefix(b, []byte("#!"+storeDir+"/")) {
+		b, err := readScript(p)
+		if err != nil || b == nil {
 			return err
 		}
 		line, rest, _ := bytes.Cut(b, []byte("\n"))
@@ -707,6 +707,35 @@ func rewriteShebangs(stage, overlay string) error {
 		}
 		return os.WriteFile(dst, append([]byte(head+"\n"), rest...), fi.Mode().Perm())
 	})
+}
+
+// readScript returns the file at p if it starts with a #! line naming a
+// store path, and nil otherwise. It reads only that much of any other
+// file: the closure is mostly libraries, headers and data, a toolchain
+// image's macOS SDK alone hundreds of megabytes, and a CI runner's disk
+// has failed reads of it with EILSEQ (docs/HISTORY.md).
+func readScript(p string) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	prefix := []byte("#!" + storeDir + "/")
+	head := make([]byte, len(prefix))
+	if _, err := io.ReadFull(f, head); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if !bytes.Equal(head, prefix) {
+		return nil, nil
+	}
+	rest, err := io.ReadAll(f)
+	if err != nil {
+		return nil, err
+	}
+	return append(head, rest...), nil
 }
 
 // sourceURL is where the images' sources live, for the manifest's
