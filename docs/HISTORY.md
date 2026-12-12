@@ -240,6 +240,10 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   Volumes so made take their size a megabyte at a time, but still refuse
   one write of their size: APFS sets aside more than a write's bytes for
   it. That is a limitation, and the test writes a megabyte at a time.
+  The new test found `hdiutil detach -force` failing now and then with
+  `EBUSY` while other tests attached and detached images beside it; a
+  busy detach is now tried again for a few seconds, for containers' tmpfs
+  and roots too.
 - The toolchain images lacked `dsymutil`, which Go's linker runs after a
   link through clang, as cgo's are: a cgo build failed in `fws/golang`.
   LLVM's, from the bintools behind the compiler's wrappers, is now on

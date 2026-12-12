@@ -34,9 +34,19 @@ func Attach(img, dir string) error {
 	return nil
 }
 
-// Detach detaches the disk image attached at dir.
+// Detach detaches the disk image attached at dir. hdiutil can find the
+// device busy, exiting with EBUSY even when forced, while another disk
+// image is attached or detached beside it, as a CI runner's parallel tests
+// do: it is tried again, for a few seconds, before that is an error.
 func Detach(dir string) error {
-	if out, err := exec.Command("hdiutil", "detach", "-quiet", "-force", dir).CombinedOutput(); err != nil {
+	var out []byte
+	err := whileBusy(func() (bool, error) {
+		var err error
+		out, err = exec.Command("hdiutil", "detach", "-force", dir).CombinedOutput()
+		var exit *exec.ExitError
+		return errors.As(err, &exit) && exit.ExitCode() == int(syscall.EBUSY), err
+	})
+	if err != nil {
 		return fmt.Errorf("detach the disk image at %s: %v: %s", dir, err, out)
 	}
 	return nil

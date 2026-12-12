@@ -3,6 +3,7 @@ package diskimage
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 const mib = 1 << 20
@@ -83,5 +84,30 @@ func TestFitError(t *testing.T) {
 	// An image that never holds the size is an error, not a short volume.
 	if _, err := fit(8*mib, Pad, func(int64) (int64, error) { return mib, nil }); err == nil {
 		t.Error("a volume that never holds the size: no error")
+	}
+}
+
+func TestWhileBusy(t *testing.T) {
+	defer func(w time.Duration) { busyWait = w }(busyWait)
+	busyWait = 0
+	errBusy := errors.New("busy")
+	tries := 0
+	if err := whileBusy(func() (bool, error) {
+		tries++
+		if tries < 3 {
+			return true, errBusy
+		}
+		return false, nil
+	}); err != nil || tries != 3 {
+		t.Errorf("busy twice: %v after %d tries, want none after 3", err, tries)
+	}
+	tries = 0
+	if err := whileBusy(func() (bool, error) { tries++; return true, errBusy }); err != errBusy || tries != 10 {
+		t.Errorf("always busy: %v after %d tries, want busy after 10", err, tries)
+	}
+	tries = 0
+	other := errors.New("other")
+	if err := whileBusy(func() (bool, error) { tries++; return false, other }); err != other || tries != 1 {
+		t.Errorf("another error: %v after %d tries, want it after 1", err, tries)
 	}
 }

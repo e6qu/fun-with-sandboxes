@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // Pad is room enough for what an APFS volume of a disk image keeps for its
@@ -50,5 +51,21 @@ func fit(size, pad int64, make func(int64) (int64, error)) (int64, error) {
 		if free < size {
 			pad += 1 << 20
 		}
+	}
+}
+
+// busyWait is the first wait of whileBusy, which grows by as much at each
+// try: ten tries wait 4.5 seconds in all.
+var busyWait = 100 * time.Millisecond
+
+// whileBusy runs try until it reports no busy resource, ten times at most,
+// and returns its last error.
+func whileBusy(try func() (busy bool, err error)) error {
+	for i := 1; ; i++ {
+		busy, err := try()
+		if !busy || i == 10 {
+			return err
+		}
+		time.Sleep(time.Duration(i) * busyWait)
 	}
 }
