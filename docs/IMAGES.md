@@ -234,8 +234,8 @@ No entry program.
 - **Contents:** `node`, `npm` and `npx`, and on 22 and 24 `corepack` and
   Yarn 1 (Node.js 25 and its images dropped them), in `/bin` and
   `/usr/local/bin`; `fws/base`'s commands; `python3`; nixpkgs' clang with
-  ld64 and the macOS SDK, cctools' `libtool`, `lipo` and `otool`, GNU
-  `make`, and `gcc` and `g++` naming clang; the CA bundle. The SDK is
+  ld64 and the macOS SDK, cctools' `libtool`, `lipo` and `otool`, LLVM's
+  `dsymutil`, GNU `make`, and `gcc` and `g++` naming clang; the CA bundle. The SDK is
   Apple's, as nixpkgs packages it, with what nixpkgs takes out put back
   (`libresolv`, `zlib`, `libiconv`, `libxml2`, SQLite and the rest), so
   `-lresolv` and `-lz` link against macOS's own libraries, as with Xcode;

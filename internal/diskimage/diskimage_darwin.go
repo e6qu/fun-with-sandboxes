@@ -1,12 +1,15 @@
 package diskimage
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
 	"sync"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // Create creates a sparse APFS disk image, img, of size bytes, whose volume
@@ -60,31 +63,63 @@ func Fresh(img, dir, volname string, size int64) error {
 }
 
 // overhead holds, for each size of a sized volume, the bytes a new
-// volume's disk image of it keeps for its own, as last measured.
+// volume's disk image of it keeps for its own, as measured.
 var overhead sync.Map
 
-// FreshSized attaches at dir a new disk image, img, whose volume has size
-// bytes free, to within a megabyte and never fewer (fit). The first image
-// of a size starts from Pad beside it; later ones from the overhead the
-// last one measured.
+// FreshSized attaches at dir a new disk image, img, whose volume takes
+// size bytes of files, to within a megabyte and never fewer (fit). APFS
+// keeps room of its own beyond what statfs reports as used: a volume that
+// reports 4 MiB free has refused a 3 MiB write. So the first image of a
+// size is measured by what preallocation gives a file (room), from Pad
+// beside the size, and made again, empty of the measuring, with the
+// overhead found; later ones of the size are made so at once.
 func FreshSized(img, dir, volname string, size int64) error {
-	pad := int64(Pad)
 	if o, ok := overhead.Load(size); ok {
-		pad = o.(int64)
+		return Fresh(img, dir, volname, size+o.(int64))
 	}
-	pad, err := fit(size, pad, func(n int64) (int64, error) {
+	pad, err := fit(size, Pad, func(n int64) (int64, error) {
 		if err := Fresh(img, dir, volname, n); err != nil {
 			return 0, err
 		}
-		var st syscall.Statfs_t
-		if err := syscall.Statfs(dir, &st); err != nil {
-			return 0, err
-		}
-		return int64(st.Bavail) * int64(st.Bsize), nil
+		return room(dir)
 	})
 	if err != nil {
 		return err
 	}
 	overhead.Store(size, pad)
-	return nil
+	return Fresh(img, dir, volname, size+pad)
+}
+
+// room reports the bytes the volume at dir gives a file, to within 64 KiB:
+// what preallocation takes for a new file, in steps from the free bytes
+// statfs reports, each halved as it fails with ENOSPC. Preallocation
+// takes no data's writes, so a sparse image does not grow by it.
+func room(dir string) (int64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	free := int64(st.Bavail) * int64(st.Bsize)
+	f, err := os.CreateTemp(dir, ".room")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	var total int64
+	for step := free; step >= 64<<10; {
+		fst := unix.Fstore_t{Flags: unix.F_ALLOCATEALL, Posmode: unix.F_PEOFPOSMODE, Length: step}
+		switch err := unix.FcntlFstore(f.Fd(), unix.F_PREALLOCATE, &fst); {
+		case err == nil && fst.Bytesalloc > 0:
+			total += fst.Bytesalloc
+		case err == nil || errors.Is(err, unix.ENOSPC):
+			step /= 2
+		default:
+			return 0, fmt.Errorf("preallocate in %s: %w", dir, err)
+		}
+		if total > 2*free+(1<<20) {
+			return 0, fmt.Errorf("preallocation in %s gave %d bytes, past the %d free", dir, total, free)
+		}
+	}
+	return total, nil
 }

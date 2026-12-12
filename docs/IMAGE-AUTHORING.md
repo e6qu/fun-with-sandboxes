@@ -631,9 +631,9 @@ flowchart LR
    CA bundle), the command sets `busybox_pkgs` and `base_pkgs`, and the C
    toolchain `toolchain_args` (nixpkgs' clang with ld64 and the macOS SDK
    of `images/macos-sdk.nix`, which puts back what nixpkgs removes from
-   Apple's, cctools, GNU make, `gcc`/`g++` links to clang, and the
-   variables that name the SDK: `SDKROOT`, and `DEVELOPER_DIR_` with the
-   wrappers' target, which the wrappers read).
+   Apple's, cctools, LLVM's `dsymutil`, GNU make, `gcc`/`g++` links to
+   clang, and the variables that name the SDK: `SDKROOT`, and
+   `DEVELOPER_DIR_` with the wrappers' target, which the wrappers read).
 4. **Builds each image** with the same few lines:
 
    ```bash

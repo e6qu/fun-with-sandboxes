@@ -26,10 +26,10 @@ func Mounted(parent, dir string) bool {
 // MountedAt reports whether dir is a mount point.
 func MountedAt(dir string) bool { return Mounted(filepath.Dir(dir), dir) }
 
-// fit finds the overhead beside size at which a disk image's volume has
-// size bytes free, to within a megabyte, and never fewer, starting from
-// pad: make makes the image of the bytes it is given, in place of the one
-// before, and returns its volume's free bytes. APFS keeps room of its own
+// fit finds the overhead beside size at which a disk image's volume takes
+// size bytes, to within a megabyte, and never fewer, starting from pad:
+// make makes the image of the bytes it is given, in place of the one
+// before, and returns the bytes its volume takes. APFS keeps room of its own
 // that does not shrink in step with a small volume, so an image made
 // smaller by the overhead measured can come out short: it is made larger
 // again, a megabyte past the shortfall, and after a few tries one with

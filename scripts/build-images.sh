@@ -286,8 +286,12 @@ done
 # make. The wrappers are bash scripts, run by the image's /bin/bash, which
 # name the compiler, the linker and the SDK by store path, as the container
 # library finds them in the root. gcc and g++ name clang, as macOS's do, for
-# Makefiles that take make's default CXX, such as gyp's.
+# Makefiles that take make's default CXX, such as gyp's. dsymutil, LLVM's,
+# from the bintools behind the wrappers, is on PATH as Xcode's tools put it:
+# Go's linker runs it after each link through clang, as cgo's are, and
+# fails without it.
 cc=$(pkg_with stdenv.cc clang)
+bintools=$(pkg_with stdenv.cc.bintools.bintools dsymutil)
 cctools=$(pkg_with cctools lipo)
 gnumake=$(pkg_with gnumake make)
 # The SDK is nixpkgs' with what nixpkgs removes from Apple's put back
@@ -304,6 +308,7 @@ if ! [[ $developer_dir =~ ^DEVELOPER_DIR_[A-Za-z0-9_]+$ ]]; then
   exit 1
 fi
 toolchain_args=(-pkg "$cctools" -pkg "$gnumake" -pkg "$cc" -link "/bin/gcc=clang" -link "/bin/g++=clang++"
+  -link "/bin/dsymutil=..$bintools/bin/dsymutil"
   -env "SDKROOT=$sdkroot" -env "$developer_dir=$sdk")
 
 for v in 16 18; do
@@ -626,7 +631,7 @@ for v in 22 24 26; do
   p=${!p}
   node_pkgs=("$p")
   if [ "$v" -lt 25 ]; then node_pkgs+=("$yarn"); fi
-  closure "${node_tools[@]}" "$cctools" "$gnumake" "$cc" "$sdk" "${node_pkgs[@]}" > "$build/node$v.closure"
+  closure "${node_tools[@]}" "$cctools" "$gnumake" "$cc" "$bintools" "$sdk" "${node_pkgs[@]}" > "$build/node$v.closure"
   # Node.js's headers where its official images have them, which
   # npm_config_nodedir names to node-gyp, so an addon builds against them
   # rather than headers it downloads.
@@ -660,7 +665,7 @@ mkimage "${acct[@]}" -spec images/bun/image.json -closure "$build/bun.closure" "
 # fws/base's commands and CA bundle. There is no rustup: the toolchain is
 # the release's, for aarch64-apple-darwin alone.
 rust=$(output_with rustc -f images/rust/rust.nix --argstr nixpkgs "$nixpkgs")
-closure "$rust" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" "$sdk" > "$build/rust.closure"
+closure "$rust" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" "$bintools" "$sdk" > "$build/rust.closure"
 rust_args=()
 for p in "${base_pkgs[@]}"; do rust_args+=(-pkg "$p"); done
 for f in "$rust"/bin/*; do rust_args+=(-link "/usr/local/cargo/bin/${f##*/}=../../../..$f"); done
@@ -676,7 +681,7 @@ mkimage "${acct[@]}" -spec images/rust/image.json -closure "$build/rust.closure"
 # a tag.
 for v in 1.27 1.26; do
   go_dist=$(output_with go -f images/golang/go.nix --argstr nixpkgs "$nixpkgs" --argstr minor "$v")
-  closure "$go_dist" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" "$sdk" > "$build/golang$v.closure"
+  closure "$go_dist" "${base_pkgs[@]}" "$cctools" "$gnumake" "$cc" "$bintools" "$sdk" > "$build/golang$v.closure"
   go_args=()
   for p in "${base_pkgs[@]}"; do go_args+=(-pkg "$p"); done
   accounts golang

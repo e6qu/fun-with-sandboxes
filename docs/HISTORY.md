@@ -232,6 +232,15 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   a 36 MiB image had kept, came out with less than 4 MiB free, and was
   taken as close enough. An image short of the size is now made larger
   again until it holds it.
+  Then a 4 MiB tmpfs that statfs reported with more than 4 MiB free
+  refused a 3 MiB write: APFS keeps more for its own than it reports as
+  used. The engine now measures a volume by what preallocation gives a
+  file, which writes no data, and makes it again, empty, at the size
+  measured; a macOS unit test fills volumes of each size to check it.
+- The toolchain images lacked `dsymutil`, which Go's linker runs after a
+  link through clang, as cgo's are: a cgo build failed in `fws/golang`.
+  LLVM's, from the bintools behind the compiler's wrappers, is now on
+  `PATH` in each of them, as Xcode's is.
 - BuildKit's `RUN --mount=type=tmpfs,size=` dropped its size; it is now
   held the same way.
 - A tmpfs mount's directory took its destination with `/` made `_`, so
