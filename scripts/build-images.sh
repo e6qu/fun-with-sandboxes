@@ -252,8 +252,9 @@ fi
 # that earlier images had read, and lost a file of a store path fetched an
 # hour before, which its directory still listed: an image whose read of the
 # store fails so is made again once Nix has fetched those store paths anew,
-# as nix-store --repair-path does, or built them where no cache holds them,
-# up to twice.
+# or built them where no cache holds them, up to twice. That is a build in
+# repair mode, which the daemon does for a trusted user, as CI's runner is:
+# nix-store --repair-path is not an operation the daemon has.
 mkimage() {
   local err attempt paths
   err=$(mktemp)
@@ -269,7 +270,7 @@ mkimage() {
     if [ "$attempt" -lt 3 ] && [ -n "$paths" ]; then
       echo "fetching anew the store paths a read failed in, then making the image again: ${paths//$'\n'/ }" >&2
       # shellcheck disable=SC2086 # one store path a word
-      if nix-store --repair-path $paths >&2; then
+      if nix-store --realise --repair $paths >&2; then
         continue
       fi
     fi

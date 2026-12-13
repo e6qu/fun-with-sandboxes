@@ -311,7 +311,11 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   read the whole catalog without a fault until the Bun image found a file
   of Apple's libiconv, fetched an hour before and listed by its
   directory, gone: a store file that is missing is fetched anew the same
-  way, and an image is made up to three times.
+  way, and an image is made up to three times. On `main`, a whole store
+  path of OpenSSL, which the images before had read, went missing,
+  and the refetch failed: the daemon has no `--repair-path`. A build in
+  repair mode, `nix-store --realise --repair`, which the daemon does for
+  a trusted user, fetches the path anew instead.
 - InfluxDB's entrypoint, as the official script does, took the setup
   server as up once `influx ping` answered, which `/health` does as soon
   as influxd listens: on a slow start, setup asked while the migrations
