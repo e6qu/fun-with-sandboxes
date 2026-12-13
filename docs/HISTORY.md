@@ -292,13 +292,22 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   zeros, and its clusters failed with `exec format error`, though
   `kubeadm` had run from the store just before: Nix had fetched both
   packages moments earlier, and the clones took blocks the disk did not
-  yet hold their data in. fws-mkimage now
-  flushes a file before it clones it and reads each clone back against
-  its source, copying the file where they differ and saying so. The run
-  after lost a file from the store again, a derivation that Nix had
-  written and still listed as valid, so that evaluating Kubernetes took
-  it as written and failed to read it. A Nix build that fails so is now
-  tried again with `--repair`, which writes such derivations anew.
+  yet hold their data in. fws-mkimage flushed each file before cloning
+  it and read every clone back against its source; the run after found
+  no clone that differed in the whole catalog, but lost a file from the
+  store again, a derivation that Nix had written and still listed as
+  valid, so that evaluating Kubernetes took it as written and failed to
+  read it. A Nix build that fails so is now tried again with `--repair`,
+  which writes such derivations anew. In the next, the clones of all
+  3161 files of a Python that Nix had fetched 15 seconds before read
+  otherwise than their sources, flushed or not, and a header of the macOS
+  SDK, which images before had read, failed to read with `EILSEQ`. A
+  flush of every file of every image, each a whole disk's, and a read of
+  every clone, the SDK's included, were load the runner's disk did
+  without before: fws-mkimage now flushes nothing and reads back the
+  clones of files changed in the last ten minutes, and an image whose
+  read of the store fails with `EILSEQ` is made again once
+  `nix-store --repair-path` has fetched those paths anew.
 - InfluxDB's entrypoint, as the official script does, took the setup
   server as up once `influx ping` answered, which `/health` does as soon
   as influxd listens: on a slow start, setup asked while the migrations

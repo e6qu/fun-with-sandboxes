@@ -392,6 +392,9 @@ func copyTree(src, dst string) error {
 	})
 }
 
+// fresh is how recently a file changed for copyFile to check its clone.
+const fresh = 10 * time.Minute
+
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -413,11 +416,18 @@ func copyFile(src, dst string) error {
 	// A clone writes none of the file's data: the stage on the store's
 	// volume (scripts/build-images.sh) holds the closure without a copy of
 	// it, which on a CI runner counts against what its disk takes in.
-	// The clone is read back whole against its source, which reads
-	// through what memory holds of it: a clone that reads otherwise, as
-	// three of a CI runner's store files once read as zeros, is copied
-	// instead, and said so.
+	// On a CI runner, clones of files Nix had written moments before read
+	// otherwise than their sources, some as zeros, while a run that read
+	// back every clone of the catalog found no other: a clone of a file
+	// changed within fresh is read back whole against its source, which
+	// reads through what memory holds of it, and copied instead where they
+	// differ, which is said. Reading back every file, an SDK's headers
+	// among them, read what an earlier fault of the runner's disk failed.
 	if err := cloneFile(src, dst, fi.Mode().Perm()|0o200); err == nil {
+		age := time.Since(changed(fi))
+		if age > fresh {
+			return nil
+		}
 		same, err := sameBytes(in, dst)
 		if err != nil {
 			return err
@@ -425,7 +435,7 @@ func copyFile(src, dst string) error {
 		if same {
 			return nil
 		}
-		log.Printf("%s: the clone of %s read otherwise than it; copied instead", dst, src)
+		log.Printf("%s: the clone of %s, changed %s before, read otherwise than it; copied instead", dst, src, age.Round(time.Second))
 		if _, err := in.Seek(0, io.SeekStart); err != nil {
 			return err
 		}

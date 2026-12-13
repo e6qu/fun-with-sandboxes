@@ -248,9 +248,31 @@ mkimage_tmp=${TMPDIR:-/tmp}
 if [ -d /nix/var/fws-mkimage ] && [ -w /nix/var/fws-mkimage ]; then
   mkimage_tmp=/nix/var/fws-mkimage
 fi
+# A CI runner's disk has failed reads of a store file with EILSEQ, a file
+# that earlier images had read: an image whose read of the store fails so
+# is made again once Nix has fetched those store paths anew, as
+# nix-store --repair-path does, or built them where no cache holds them.
 mkimage() {
-  TMPDIR=$mkimage_tmp "$build/fws-mkimage" -reuse -pkg "$dash" -link /bin/sh=dash -file "/bin/nc=$build/nc" \
-    -file "/etc/services=$iana/etc/services" -file "/etc/protocols=$iana/etc/protocols" "$@"
+  local err attempt paths
+  err=$(mktemp)
+  for attempt in 1 2; do
+    if { TMPDIR=$mkimage_tmp "$build/fws-mkimage" -reuse -pkg "$dash" -link /bin/sh=dash -file "/bin/nc=$build/nc" \
+      -file "/etc/services=$iana/etc/services" -file "/etc/protocols=$iana/etc/protocols" "$@" \
+      2>&1 1>&3 3>&- | tee "$err" >&2; } 3>&1; then
+      rm -f "$err"
+      return 0
+    fi
+    paths=$(grep 'illegal byte sequence' "$err" | grep -oE '/nix/store/[0-9a-z]{32}-[^/:; ]+' | sort -u || true)
+    if [ "$attempt" -eq 1 ] && [ -n "$paths" ]; then
+      echo "fetching anew the store paths a read failed in, then making the image again: ${paths//$'\n'/ }" >&2
+      # shellcheck disable=SC2086 # one store path a word
+      if nix-store --repair-path $paths >&2; then
+        continue
+      fi
+    fi
+    rm -f "$err"
+    return 1
+  done
 }
 
 # accounts NAME [USER UID GID HOME]... writes the /etc/passwd and
