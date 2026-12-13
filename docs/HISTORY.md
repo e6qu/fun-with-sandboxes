@@ -307,7 +307,11 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   without before: fws-mkimage now flushes nothing and reads back the
   clones of files changed in the last ten minutes, and an image whose
   read of the store fails with `EILSEQ` is made again once
-  `nix-store --repair-path` has fetched those paths anew.
+  `nix-store --repair-path` has fetched those paths anew. The run after
+  read the whole catalog without a fault until the Bun image found a file
+  of Apple's libiconv, fetched an hour before and listed by its
+  directory, gone: a store file that is missing is fetched anew the same
+  way, and an image is made up to three times.
 - InfluxDB's entrypoint, as the official script does, took the setup
   server as up once `influx ping` answered, which `/health` does as soon
   as influxd listens: on a slow start, setup asked while the migrations
