@@ -1,0 +1,29 @@
+{
+  "tag": "fws/golang:1.27",
+  "files": {},
+  "dirs": [
+    "/go/bin",
+    "/go/src",
+    "/root",
+    "/tmp"
+  ],
+  "config": {
+    "Env": [
+      "PATH=/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "TZ=UTC",
+      "GOLANG_VERSION=1.27.5",
+      "GOTOOLCHAIN=local",
+      "GOPATH=/go",
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+      "CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt",
+      "GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt"
+    ],
+    "Cmd": [
+      "bash"
+    ],
+    "WorkingDir": "/go",
+    "Labels": {
+      "org.opencontainers.image.source": "https://github.com/e6qu/fun-with-sandboxes"
+    }
+  }
+}

@@ -93,9 +93,11 @@ func main() {
 		log.Printf("%s: kept, made from the same inputs", *out)
 	} else {
 		os.Remove(inputsPath(*out))
+		start := time.Now()
 		if err := build(in); err != nil {
-			log.Fatal(err)
+			log.Fatalf("%s: %v", *out, err)
 		}
+		log.Printf("%s: made in %s", *out, time.Since(start).Round(time.Second))
 	}
 	if err := os.WriteFile(inputsPath(*out), []byte(digest+"\n"), 0o644); err != nil {
 		log.Fatal(err)
@@ -390,6 +392,9 @@ func copyTree(src, dst string) error {
 	})
 }
 
+// fresh is how recently a file changed for copyFile to check its clone.
+const fresh = 10 * time.Minute
+
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -408,6 +413,34 @@ func copyFile(src, dst string) error {
 	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	// A clone writes none of the file's data: the stage on the store's
+	// volume (scripts/build-images.sh) holds the closure without a copy of
+	// it, which on a CI runner counts against what its disk takes in.
+	// On a CI runner, clones of files Nix had written moments before read
+	// otherwise than their sources, some as zeros, while a run that read
+	// back every clone of the catalog found no other: a clone of a file
+	// changed within fresh is read back whole against its source, which
+	// reads through what memory holds of it, and copied instead where they
+	// differ, which is said. Reading back every file, an SDK's headers
+	// among them, read what an earlier fault of the runner's disk failed.
+	if err := cloneFile(src, dst, fi.Mode().Perm()|0o200); err == nil {
+		age := time.Since(changed(fi))
+		if age > fresh {
+			return nil
+		}
+		same, err := sameBytes(in, dst)
+		if err != nil {
+			return err
+		}
+		if same {
+			return nil
+		}
+		log.Printf("%s: the clone of %s, changed %s before, read otherwise than it; copied instead", dst, src, age.Round(time.Second))
+		if _, err := in.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+	}
+	os.Remove(dst)
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm()|0o200)
 	if err != nil {
 		return err
@@ -420,6 +453,38 @@ func copyFile(src, dst string) error {
 		return fmt.Errorf("copy %s (%d of %d bytes): %w; %s", src, n, fi.Size(), err, freeSpace(filepath.Dir(dst)))
 	}
 	return out.Close()
+}
+
+// sameBytes reports whether the file at p holds what in does from its
+// start, and leaves in where it read to.
+func sameBytes(in *os.File, p string) (bool, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	a, b := make([]byte, 1<<20), make([]byte, 1<<20)
+	for {
+		n, aerr := io.ReadFull(in, a)
+		m, berr := io.ReadFull(f, b)
+		if n != m || !bytes.Equal(a[:n], b[:m]) {
+			return false, nil
+		}
+		aend := errors.Is(aerr, io.EOF) || errors.Is(aerr, io.ErrUnexpectedEOF)
+		bend := errors.Is(berr, io.EOF) || errors.Is(berr, io.ErrUnexpectedEOF)
+		if aerr != nil && !aend {
+			return false, aerr
+		}
+		if berr != nil && !bend {
+			return false, berr
+		}
+		if aend || bend {
+			return aend && bend, nil
+		}
+	}
 }
 
 // freeSpace describes the room left on dir's file system.
@@ -659,8 +724,8 @@ func rewriteShebangs(stage, overlay string) error {
 		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
-		b, err := os.ReadFile(p)
-		if err != nil || !bytes.HasPrefix(b, []byte("#!"+storeDir+"/")) {
+		b, err := readScript(p)
+		if err != nil || b == nil {
 			return err
 		}
 		line, rest, _ := bytes.Cut(b, []byte("\n"))
@@ -700,6 +765,35 @@ func rewriteShebangs(stage, overlay string) error {
 	})
 }
 
+// readScript returns the file at p if it starts with a #! line naming a
+// store path, and nil otherwise. It reads only that much of any other
+// file: the closure is mostly libraries, headers and data, a toolchain
+// image's macOS SDK alone hundreds of megabytes, and a CI runner's disk
+// has failed reads of it with EILSEQ (docs/HISTORY.md).
+func readScript(p string) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	prefix := []byte("#!" + storeDir + "/")
+	head := make([]byte, len(prefix))
+	if _, err := io.ReadFull(f, head); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if !bytes.Equal(head, prefix) {
+		return nil, nil
+	}
+	rest, err := io.ReadAll(f)
+	if err != nil {
+		return nil, err
+	}
+	return append(head, rest...), nil
+}
+
 // sourceURL is where the images' sources live, for the manifest's
 // org.opencontainers.image.source annotation.
 const sourceURL = "https://github.com/e6qu/fun-with-sandboxes"
@@ -720,17 +814,13 @@ func writeArchive(stage, overlay string, spec Spec, storePaths []string, out, ar
 	var history []v1.History
 	var diffIDs []v1.Hash
 	addLayer := func(createdBy string, sources ...layerSource) error {
-		p := filepath.Join(dir, fmt.Sprintf("%d.tar", len(adds)))
-		if err := writeLayer(p, owners, sources...); err != nil {
-			return fmt.Errorf("layer %q: %w", createdBy, err)
-		}
-		// The layer is compressed once, to a file the image then reads:
-		// a layer go-containerregistry compresses itself is compressed
-		// again each time it is read, for its digest, its size and the
-		// archive, and the archive takes the size from one compression
-		// and the bytes from another.
-		gz, err := compressLayer(p)
-		if err != nil {
+		// The layer is compressed once, as it is written, to a file the
+		// image then reads: a layer go-containerregistry compresses itself
+		// is compressed again each time it is read, for its digest, its
+		// size and the archive, and the archive takes the size from one
+		// compression and the bytes from another.
+		gz := filepath.Join(dir, fmt.Sprintf("%d.tar.gz", len(adds)))
+		if err := writeLayer(gz, owners, sources...); err != nil {
 			return fmt.Errorf("layer %q: %w", createdBy, err)
 		}
 		l, err := tarball.LayerFromFile(gz, tarball.WithMediaType(types.OCILayer))
@@ -849,40 +939,10 @@ type layerSource struct {
 
 // writeLayer writes the entries of sources as a deterministic layer tar,
 // in lexical order of their paths; of entries at the same path, the
-// later source's.
-// compressLayer gzips the layer tar at path to path.gz, at the level
-// go-containerregistry compresses layers at, removes the tar and returns
-// the compressed file's path. A gzip stream written with no name or time
-// in its header is the same for the same layer.
-func compressLayer(path string) (_ string, err error) {
-	in, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer in.Close()
-	gzPath := path + ".gz"
-	out, err := os.Create(gzPath)
-	if err != nil {
-		return "", err
-	}
-	defer func() {
-		if cerr := out.Close(); err == nil {
-			err = cerr
-		}
-	}()
-	zw, err := gzip.NewWriterLevel(out, gzip.BestSpeed)
-	if err != nil {
-		return "", err
-	}
-	if _, err := io.Copy(zw, in); err != nil {
-		return "", err
-	}
-	if err := zw.Close(); err != nil {
-		return "", err
-	}
-	return gzPath, os.Remove(path)
-}
-
+// later source's. The tar is gzipped as it is written, at the level
+// go-containerregistry compresses layers at, so that no uncompressed
+// copy of the layer is written: a gzip stream written with no name or
+// time in its header is the same for the same layer.
 func writeLayer(path string, owners map[string]owner, sources ...layerSource) (err error) {
 	f, err := os.Create(path)
 	if err != nil {
@@ -893,7 +953,11 @@ func writeLayer(path string, owners map[string]owner, sources ...layerSource) (e
 			err = cerr
 		}
 	}()
-	tw := tar.NewWriter(f)
+	zw, err := gzip.NewWriterLevel(f, gzip.BestSpeed)
+	if err != nil {
+		return err
+	}
+	tw := tar.NewWriter(zw)
 	from := map[string]string{}
 	for _, src := range sources {
 		err = filepath.WalkDir(src.dir, func(p string, d fs.DirEntry, err error) error {
@@ -957,5 +1021,8 @@ func writeLayer(path string, owners map[string]owner, sources ...layerSource) (e
 			}
 		}
 	}
-	return tw.Close()
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return zw.Close()
 }

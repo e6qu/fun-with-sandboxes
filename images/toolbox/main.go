@@ -429,14 +429,29 @@ func serve() error {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"stack": os.Getenv("SANDBOX_STACK"), "hits": n})
 	})
+	// The line is printed once the port is bound: a client that waits for
+	// it, as the tests do, then finds the server there.
+	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		return err
+	}
 	fmt.Printf("toolbox listening on 127.0.0.1:%s\n", port)
-	return serveHTTP("127.0.0.1:"+port, nil)
+	return serveOn(ln, nil)
 }
 
-// serveHTTP answers HTTP at addr with a deadline on each request's headers, so
-// a client that stalls holds no connection for good.
+// serveHTTP answers HTTP at addr (serveOn).
 func serveHTTP(addr string, h http.Handler) error {
-	return (&http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 30 * time.Second}).ListenAndServe()
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return serveOn(ln, h)
+}
+
+// serveOn answers HTTP on ln with a deadline on each request's headers, so
+// a client that stalls holds no connection for good.
+func serveOn(ln net.Listener, h http.Handler) error {
+	return (&http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second}).Serve(ln)
 }
 
 // incr sends a Redis INCR in the RESP protocol and returns the new value.

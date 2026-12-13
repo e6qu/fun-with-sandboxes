@@ -19,7 +19,7 @@ end-to-end suite (`tests/e2e`) that run the same steps on macOS in CI.
 |---|---|
 | [Start the engine and run a first container](#start-the-engine-and-run-a-first-container) | install, start, run, publish a port, exec, stop |
 | [A web app with Postgres and Redis on Compose](#a-web-app-with-postgres-and-redis-on-compose) | a Dockerfile, health checks, `compose watch`, two copies side by side |
-| [Build images FROM the catalog and publish them](#build-images-from-the-catalog-and-publish-them) | `FROM fws/base`, pip, a multi-stage Rust build, registries |
+| [Build images FROM the catalog and publish them](#build-images-from-the-catalog-and-publish-them) | `FROM fws/base`, pip, multi-stage Rust, Go and Maven builds, registries |
 | [Integration tests with Testcontainers](#integration-tests-with-testcontainers) | Go, Python, Java, Node.js and Bun, Rust |
 | [A dev container for a Node.js project](#a-dev-container-for-a-nodejs-project) | the Dev Containers CLI, `appPort`, VS Code |
 | [A dev container for a Rust project, with a feature of its own](#a-dev-container-for-a-rust-project-with-a-feature-of-its-own) | a local feature, a cache volume |
@@ -359,13 +359,14 @@ docker compose down -v
 
 ## Build images FROM the catalog and publish them
 
-Three images, each a project in a directory of its own, built `FROM`
+Five images, each a project in a directory of its own, built `FROM`
 the catalog's darwin images on the engine's BuildKit
 ([Build](USAGE.md#build)), then pushed to a registry.
 
-- **Needs:** `fws_get base:1 python:3.14 rust:1.100 toolbox:1`; buildx.
+- **Needs:** `fws_get base:1 python:3.14 rust:1.100 golang:1.27
+  maven:3-eclipse-temurin-25 eclipse-temurin:25 toolbox:1`; buildx.
 - **Tests:** `TestShellImages`, `TestBuildKit`, `TestRustToolchain`,
-  `TestRegistryLoginAndImport`.
+  `TestGoToolchain`, `TestJavaToolchain`, `TestRegistryLoginAndImport`.
 
 ### A shell tool FROM fws/base
 
@@ -544,6 +545,179 @@ docker buildx build --target bin --output type=local,dest=out .
 ./out/hello
 ```
 
+### A Go service in a multi-stage build
+
+The service is built in `fws/golang`, with Go's build cache in a cache
+mount, and copied into `fws/base`. `go mod download` fetches modules
+through the build's egress proxy, which Go finds in `HTTPS_PROXY`.
+
+```bash
+mkdir ../greeter && cd ../greeter
+```
+
+`go.mod`:
+
+```
+module example.com/greeter
+
+go 1.27
+```
+
+`main.go`:
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"runtime"
+)
+
+func main() {
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "hello from Go on %s/%s\n", runtime.GOOS, runtime.GOARCH)
+	})
+	log.Fatal(http.ListenAndServe(":8080", nil))
+}
+```
+
+`Dockerfile`:
+
+```dockerfile
+FROM fws/golang:1.27 AS build
+WORKDIR /src
+COPY go.mod ./
+RUN go mod download
+COPY . .
+RUN --mount=type=cache,target=/root/Library/Caches/go-build go build -o /out/greeter .
+
+FROM fws/base:1
+COPY --from=build /out/greeter /usr/local/bin/greeter
+EXPOSE 8080
+CMD ["greeter"]
+```
+
+Go keeps its build cache in `~/Library/Caches/go-build` on macOS, where
+the cache mount is.
+
+```bash
+docker buildx build --load -t greeter:1 .
+```
+
+```bash
+docker run -d --name greeter -p 127.0.0.1:8080:8080 greeter:1
+```
+
+```bash
+curl -s http://127.0.0.1:8080/
+```
+
+```
+hello from Go on darwin/arm64
+```
+
+```bash
+docker rm -f greeter
+```
+
+### A Java service built with Maven
+
+The jar is built in `fws/maven`, with the local repository in a cache
+mount, and run on `fws/eclipse-temurin`. Maven reaches Maven Central
+through the build's egress proxy, which the image's `/etc/mavenrc` hands
+it ([IMAGES](IMAGES.md#fwsmaven)).
+
+```bash
+mkdir -p ../jgreeter/src/main/java/example && cd ../jgreeter
+```
+
+`pom.xml`:
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>example</groupId>
+  <artifactId>greeter</artifactId>
+  <version>1</version>
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive><manifest><mainClass>example.Greeter</mainClass></manifest></archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+```
+
+`src/main/java/example/Greeter.java`:
+
+```java
+package example;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+
+public class Greeter {
+    public static void main(String[] args) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+        server.createContext("/", exchange -> {
+            byte[] body = ("hello from Java " + Runtime.version().feature() + "\n").getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+    }
+}
+```
+
+`Dockerfile`:
+
+```dockerfile
+FROM fws/maven:3-eclipse-temurin-25 AS build
+WORKDIR /src
+COPY pom.xml ./
+COPY src src
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q package
+
+FROM fws/eclipse-temurin:25
+COPY --from=build /src/target/greeter-1.jar /app/greeter.jar
+EXPOSE 8080
+CMD ["java", "-jar", "/app/greeter.jar"]
+```
+
+```bash
+docker buildx build --load -t jgreeter:1 .
+```
+
+```bash
+docker run -d --name jgreeter -p 127.0.0.1:8081:8080 jgreeter:1
+```
+
+```bash
+curl -s http://127.0.0.1:8081/
+```
+
+```
+hello from Java 25
+```
+
+```bash
+docker rm -f jgreeter
+```
+
 ### Push to a local registry
 
 `fws/toolbox` serves a registry that keeps what is pushed to it in memory
@@ -581,7 +755,7 @@ Without a registry, `docker save hello:1 -o hello.tar` and
 Clean up:
 
 ```bash
-docker rm -f registry && docker rmi stars:1 hello-flask:1 hello:1 localhost:5000/hello:1
+docker rm -f registry && docker rmi stars:1 hello-flask:1 hello:1 greeter:1 jgreeter:1 localhost:5000/hello:1
 ```
 
 A service in an image of your own follows the container contract

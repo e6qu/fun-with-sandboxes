@@ -215,8 +215,9 @@ flowchart LR
 - `images`, after the three above: the catalog's archives, cached under a
   hash of the files the build reads (`scripts/build-images.sh --inputs`),
   so a push that changes none of them skips the build. Otherwise it
-  restores the newest earlier catalog, rebuilds only the archives whose
-  inputs changed (`fws-mkimage -reuse`), and checks that every tag
+  restores the newest earlier catalog that the same `fws-mkimage` made
+  (`--mkimage-digest`), rebuilds only the archives whose inputs changed
+  (`fws-mkimage -reuse`), and checks that every tag
   `fws catalog -published` lists publishes to a local registry as a darwin
   image. `scripts/catalog-store.sh` packs the catalog, each layer once, for
   the cache and for the artifact the later jobs take.

@@ -250,6 +250,14 @@ resource options fws refuses.
 - **The engine guards the machine.** Under critical memory pressure or
   under 2 GiB free disk it pauses the heaviest container, one every two
   seconds, until the pressure passes (`fwsd -machine-guard=false`).
+- **`--memory-reservation` is held by pausing, not reclaiming.** Under
+  critical memory pressure the guard pauses the container furthest over
+  its reservation first, and one within its reservation only once no
+  container is over its own; a paused container's memory pages out as it
+  sits. Linux instead reclaims a cgroup's pages down to its reservation
+  while its processes run. Where no guard runs, with
+  `fwsd -machine-guard=false` or in a nested engine, a reservation is
+  refused.
   Containers share the user's process limit, held an eighth below
   `kern.maxprocperuid`, and run under a QoS clamp (`fwsd -qos-clamp`,
   `utility` by default).
@@ -285,6 +293,23 @@ resource options fws refuses.
 - **tmpfs mounts are directories**, emptied at each start, not
   memory-backed: `rw`, `ro`, `noexec`, `mode`, `uid` and `gid` hold, on
   tmpfs volumes too.
+  - **A `size` puts the mount on a disk image of its own**, a sparse APFS
+    image made new and attached at each start (for a tmpfs volume, as a
+    container first mounts it; for BuildKit's `RUN --mount=type=tmpfs`, for
+    the step), so writes past the size fail with
+    `ENOSPC`. The image is made so that its volume takes the size in
+    files, to within a megabyte, beside APFS's own room, which the engine
+    measures for each size by what preallocation gives a file.
+  - **One large write can fail short of the size.** APFS sets aside more
+    than a write's own bytes for it, so a single `write` that would take
+    most of what the volume has left fails with `ENOSPC` and writes
+    nothing: one write to an empty sized volume fits up to about 85% of
+    it, 3.8 MiB of a 4 MiB tmpfs and 55 MiB of a 64 MiB one. Writes of a
+    megabyte or so, as `cp`, `dd bs=1M` and most programs make, fill the
+    volume to its size.
+    Sizes take Linux's forms: bytes, `k`, `m`, `g`, or a percentage of the
+    Mac's memory.
+  - `nr_inodes` is refused: APFS has no inode count to hold.
 - **Local volumes bind host directories only** (`type=none,o=bind`) or are
   tmpfs; other filesystem types need root. A read-only bind source the
   host cannot create, such as `/lib/modules`, mounts empty.
@@ -303,7 +328,7 @@ Refused network options are under [Networking](#networking).
 | `--device`, `--gpus`, `--device-cgroup-rule` | need root |
 | `--cgroup-parent` | macOS has no cgroups |
 | `--oom-score-adj`, `--oom-kill-disable` | macOS ends processes by its own measure |
-| `--memory-reservation`, `--memory-swappiness` | macOS reclaims and swaps by its own measure |
+| `--memory-swappiness` | macOS swaps by its own measure |
 | `--memory-swap` other than the limit or -1 | the limit already counts swapped-out memory |
 | `--cpu-rt-period`, `--cpu-rt-runtime` | real-time budgets are a cgroup's |
 | `--device-read-bps` and the other per-device I/O limits | macOS sets disk I/O policy per process |
@@ -313,7 +338,7 @@ Refused network options are under [Networking](#networking).
 | `--storage-opt` other than `size` | the root's size alone is supported |
 | volume drivers other than `local`; local volume types other than a bind | mounting a filesystem needs root |
 | mount types other than bind, volume, image and tmpfs | |
-| tmpfs `size`, `nr_inodes` | the mount is a directory |
+| tmpfs `nr_inodes`, `nr_blocks` | APFS has no inode count; `size` holds |
 | Windows-only options (`--cpu-count`, `--cpu-percent`, `--io-maxiops`, `--io-maxbandwidth`, `--isolation`) | |
 | publishing SCTP | only TCP and UDP ports can be published |
 | `--mac-address` | a container has no interface of its own |

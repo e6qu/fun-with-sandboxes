@@ -57,6 +57,6 @@ fi
 "$bin/gosec" -quiet -exclude-dir=third_party \
   -exclude=G102,G103,G104,G110,G115,G122,G204,G301,G302,G304,G306,G402,G702,G703,G704,G706 ./... || status=1
 (cd tests/e2e && GOFLAGS=-tags=e2e "$bin"/exhaustive -d ./...) || status=1
-shellcheck scripts/*.sh || status=1
+shellcheck scripts/*.sh images/maven/mavenrc || status=1
 "$bin"/actionlint || status=1
 exit $status

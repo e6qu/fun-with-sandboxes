@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -427,7 +428,10 @@ func initInfluxd(args []string) {
 }
 
 // waitForInfluxd pings the temporary server once a second, as the official
-// entrypoint does, until it answers, exits or runs out of attempts.
+// entrypoint does, until it answers and is ready, exits or runs out of
+// attempts. influx ping asks /health, which answers as soon as influxd
+// listens, while its migrations still run and its API answers 503: setup
+// asked then failed. /ready answers 200 once every part of it has started.
 func waitForInfluxd(exited chan struct{}) {
 	attempts := 0
 	fmt.Sscan(os.Getenv("INFLUXD_INIT_PING_ATTEMPTS"), &attempts)
@@ -441,12 +445,23 @@ func waitForInfluxd(exited chan struct{}) {
 		Log("info", "pinging influxd...", "ping_attempt", fmt.Sprint(count))
 		count++
 		ping := exec.Command("influx", "ping")
-		if ping.Run() == nil {
+		if ping.Run() == nil && Ready(os.Getenv("INFLUX_HOST")) {
 			Log("info", "got response from influxd, proceeding", "total_pings", fmt.Sprint(count))
 			return
 		}
 	}
 	fail("influxd took too long to start up", "total_pings", fmt.Sprint(count))
+}
+
+// Ready reports whether the server at host reports itself ready on /ready.
+func Ready(host string) bool {
+	c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	resp, err := c.Get(host + "/ready")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 // setInitResourceIDs exports the IDs of the user, organization and bucket

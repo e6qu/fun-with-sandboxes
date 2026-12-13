@@ -20,6 +20,11 @@ import (
 // no more. Once the measure is back to normal, the guard resumes the
 // containers it paused. It pauses rather than kills, so a container's work
 // waits instead of being lost.
+//
+// A memory reservation is the soft limit the memory guard holds: it pauses
+// the container furthest over its reservation first, and one within its
+// reservation only once none is over, as Linux takes memory back from the
+// cgroups over their soft limits first.
 
 type level int
 
@@ -67,9 +72,20 @@ func diskLevel(free uint64) level {
 const guardPeriod = 2 * time.Second
 
 type guardCandidate struct {
-	id     string
-	use    uint64
-	paused bool
+	id  string
+	use uint64
+	// reserved is the use the guard counts as the container's own, which
+	// the guard takes from it last.
+	reserved uint64
+	paused   bool
+}
+
+// over is how far a candidate's use is past its reservation.
+func (c guardCandidate) over() uint64 {
+	if c.use <= c.reserved {
+		return 0
+	}
+	return c.use - c.reserved
 }
 
 // pauseGuard is one guard's state: the containers it paused, in order.
@@ -88,7 +104,12 @@ func (g *pauseGuard) step(l level, running []guardCandidate, skip map[string]boo
 			ours[id] = true
 		}
 		cands := append([]guardCandidate(nil), running...)
-		sort.Slice(cands, func(i, j int) bool { return cands[i].use > cands[j].use })
+		sort.SliceStable(cands, func(i, j int) bool {
+			if a, b := cands[i].over(), cands[j].over(); a != b {
+				return a > b
+			}
+			return cands[i].use > cands[j].use
+		})
 		for _, c := range cands {
 			if !c.paused && !ours[c.id] && !skip[c.id] {
 				g.paused = append(g.paused, c.id)
@@ -104,12 +125,13 @@ func (g *pauseGuard) step(l level, running []guardCandidate, skip map[string]boo
 	return "", resume
 }
 
-// guard is a measure the engine guards: its level, and a container's use
-// of it.
+// guard is a measure the engine guards: its level, a container's use of
+// it, and the use a container reserves, if the measure has reservations.
 type guard struct {
-	name  string
-	level func() (level, error)
-	use   func(shim.State) uint64
+	name     string
+	level    func() (level, error)
+	use      func(shim.State) uint64
+	reserved func(container.Resources) uint64
 	pauseGuard
 }
 
@@ -130,7 +152,7 @@ func (e *Engine) guardMachine(guards []*guard, stop <-chan struct{}) {
 			}
 			var running []guardCandidate
 			if l == levelCritical {
-				running = e.guardCandidates(g.use)
+				running = e.guardCandidates(g.use, g.reserved)
 			}
 			skip := map[string]bool{}
 			for _, o := range guards {
@@ -142,7 +164,7 @@ func (e *Engine) guardMachine(guards []*guard, stop <-chan struct{}) {
 			}
 			pause, resume := g.step(l, running, skip)
 			if pause != "" {
-				log.Printf("%s is critical: pausing container %s, which uses the most of it, until it eases", g.name, pause[:12])
+				log.Printf("%s is critical: pausing container %s, which uses the most of it past any reservation, until it eases", g.name, pause[:12])
 				if err := e.Pause(pause); err != nil {
 					log.Printf("%s guard: pause %s: %v", g.name, pause[:12], err)
 				}
@@ -157,8 +179,9 @@ func (e *Engine) guardMachine(guards []*guard, stop <-chan struct{}) {
 	}
 }
 
-// guardCandidates are the running containers with their use of a measure.
-func (e *Engine) guardCandidates(use func(shim.State) uint64) []guardCandidate {
+// guardCandidates are the running containers with their use of a measure
+// and, given reserved, what they reserve of it.
+func (e *Engine) guardCandidates(use func(shim.State) uint64, reserved func(container.Resources) uint64) []guardCandidate {
 	e.mu.Lock()
 	cs := make([]*Container, 0, len(e.containers))
 	for _, c := range e.containers {
@@ -169,6 +192,10 @@ func (e *Engine) guardCandidates(use func(shim.State) uint64) []guardCandidate {
 	for _, c := range cs {
 		c.mu.Lock()
 		task, running, paused := c.task, c.rec.State.Status == container.StateRunning, c.rec.State.Paused
+		var r uint64
+		if reserved != nil {
+			r = reserved(c.rec.HostConfig.Resources)
+		}
 		c.mu.Unlock()
 		if task == nil || !running {
 			continue
@@ -177,7 +204,7 @@ func (e *Engine) guardCandidates(use func(shim.State) uint64) []guardCandidate {
 		if err != nil {
 			continue
 		}
-		out = append(out, guardCandidate{id: c.rec.ID, use: use(st), paused: paused})
+		out = append(out, guardCandidate{id: c.rec.ID, use: use(st), reserved: r, paused: paused})
 	}
 	return out
 }
@@ -192,6 +219,9 @@ func machineGuards(root string) []*guard {
 				return pressure(l), err
 			},
 			use: func(st shim.State) uint64 { return st.Footprint },
+			reserved: func(r container.Resources) uint64 {
+				return uint64(max(r.MemoryReservation, 0))
+			},
 		},
 		{
 			name: "free disk space",

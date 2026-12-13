@@ -158,6 +158,11 @@ func (e *Engine) Update(ref string, req container.UpdateConfig) (container.Updat
 	if err != nil {
 		return container.UpdateResponse{}, err
 	}
+	if u.MemoryReservation != 0 {
+		if err := e.checkReservation(r); err != nil {
+			return container.UpdateResponse{}, err
+		}
+	}
 	if running {
 		var nice *int
 		if u.CPUShares != 0 {

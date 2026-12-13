@@ -240,7 +240,13 @@ knobs, each enforced by a real mechanism or refused.
   holding its state (critical under 2 GiB, normal from 4 GiB). While one is
   critical it pauses, one a step, the running container using the most of
   it (the shim's footprint, or bytes written), and resumes those it paused
-  once it is normal, so their work waits instead of being lost.
+  once it is normal, so their work waits instead of being lost. A memory
+  reservation (`--memory-reservation`, Compose's
+  `deploy.resources.reservations.memory`) is the soft limit the memory
+  guard holds: it counts a container's footprint past its reservation
+  first, so it pauses the container furthest over its reservation, and
+  one within its own only once none is over, as Linux reclaims from the
+  cgroups over their soft limits first.
 - **Capabilities.** A container runs as the engine's unprivileged user, so
   Docker's default capabilities grant it nothing to give up: `--cap-drop` is
   accepted, and `--cap-add` beyond the default set is refused but for
@@ -430,7 +436,10 @@ points at the backing host directory; the kernel follows it, and Seatbelt
 checks the resolved path, so the profile grants the backing directory. A new
 volume first receives the image's content at its mount point, as Docker's
 copy-up does. A tmpfs mount's `uid` and `gid` are recorded as its owner
-(`image.RecordOwner`). A `noexec` mount's directory is left out of the
+(`image.RecordOwner`). A tmpfs mount of a `size` is the volume of a sparse
+APFS disk image of that size, which the engine makes new and attaches at
+the backing directory as the container starts, as a root's
+`--storage-opt size` is, and detaches as the container is removed. A `noexec` mount's directory is left out of the
 profile's `process-exec` allowance, and Docker's `ReadonlyPaths` and
 `MaskedPaths` become denials of writes, and of reads and writes, at the end
 of the profile.
@@ -685,7 +694,7 @@ signal. Restart policies follow Docker's back-off.
 
 Requests the engine cannot honour return an error, `501` for a knob only a
 kernel or root could enforce: a swap limit apart from the memory limit,
-memory reservations, swappiness and disabling the OOM killer; a cpuset
+swappiness and disabling the OOM killer; a cpuset
 past the Mac's CPUs or memory node, a running container's new cpuset,
 real-time CPU scheduling and per-device block I/O limits; the `nproc`,
 `data`, `as`, `rss` and similar ulimits, and a finite `memlock`; devices,
@@ -724,7 +733,8 @@ Linux-specific:
   it adds, when BuildKit first asks.
 - **Executor.** Each process runs under a Seatbelt profile confined to its
   root snapshot and mounts. BuildKit's mounts (cache, bind, secret, tmpfs)
-  are symlinks at their destinations for the run only. Network is the
+  are symlinks at their destinations for the run only; a tmpfs of a `size`
+  is a disk image's volume, as a container's is. Network is the
   build's egress proxy, or none. Container uid and gid 0 map to the
   engine's user, as in rootless BuildKit.
 - **Images.** `FROM` resolves the engine's images first. The `moby`
