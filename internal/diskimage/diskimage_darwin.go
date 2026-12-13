@@ -1,6 +1,7 @@
 package diskimage
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -32,12 +33,27 @@ func hdiutil(args ...string) ([]byte, error) {
 }
 
 // Create creates a sparse APFS disk image, img, of size bytes, whose volume
-// is named volname. It takes space only as its volume's files do.
+// is named volname. It takes space only as its volume's files do. hdiutil
+// can find a resource busy as it makes the image's volume, as it has on a
+// CI runner just after another image was detached: it is tried again, for
+// a few seconds, from no image, before that is an error.
 func Create(img, volname string, size int64) error {
-	// hdiutil's "b" is a 512-byte sector, not a byte: the size goes in
-	// kilobytes.
-	if out, err := hdiutil("create", "-type", "SPARSE", "-fs", "APFS", "-volname", volname,
-		"-size", strconv.FormatInt((size+1023)/1024, 10)+"k", img); err != nil {
+	var out []byte
+	err := whileBusy(func() (bool, error) {
+		var err error
+		// hdiutil's "b" is a 512-byte sector, not a byte: the size goes
+		// in kilobytes.
+		out, err = hdiutil("create", "-type", "SPARSE", "-fs", "APFS", "-volname", volname,
+			"-size", strconv.FormatInt((size+1023)/1024, 10)+"k", img)
+		if err == nil || !bytes.Contains(out, []byte("Resource busy")) {
+			return false, err
+		}
+		if rmErr := os.Remove(img); rmErr != nil && !os.IsNotExist(rmErr) {
+			return false, errors.Join(err, rmErr)
+		}
+		return true, err
+	})
+	if err != nil {
 		return fmt.Errorf("create disk image %s: %v: %s", img, err, out)
 	}
 	return nil

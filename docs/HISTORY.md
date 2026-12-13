@@ -249,7 +249,11 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   tmpfs later failed at `hdiutil create`, which said nothing under
   `-quiet`, while the end-to-end tests' daemons made images beside it:
   fws's `hdiutil` runs now take a lock in the user's temporary directory,
-  one at a time, and print what hdiutil says when one fails.
+  one at a time, and print what hdiutil says when one fails. With the
+  lock held, a unit test's `hdiutil create` still found a resource busy
+  just after its last image was detached, as a detach that hdiutil
+  reported can still be finishing: a create that says so is now tried
+  again for a few seconds, from no image, as a busy detach is.
 - The toolbox image printed that it was listening before it bound its
   port, so the live-restore test, which asks the moment the line shows,
   had its first request reset; the port is now bound first.
@@ -311,7 +315,11 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   read the whole catalog without a fault until the Bun image found a file
   of Apple's libiconv, fetched an hour before and listed by its
   directory, gone: a store file that is missing is fetched anew the same
-  way, and an image is made up to three times.
+  way, and an image is made up to three times. On `main`, a whole store
+  path of OpenSSL, which the images before had read, went missing,
+  and the refetch failed: the daemon has no `--repair-path`. A build in
+  repair mode, `nix-store --realise --repair`, which the daemon does for
+  a trusted user, fetches the path anew instead.
 - InfluxDB's entrypoint, as the official script does, took the setup
   server as up once `influx ping` answered, which `/health` does as soon
   as influxd listens: on a slow start, setup asked while the migrations
