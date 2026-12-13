@@ -249,7 +249,11 @@ gaps a project meets in its own Compose files, Dockerfiles and tests.
   tmpfs later failed at `hdiutil create`, which said nothing under
   `-quiet`, while the end-to-end tests' daemons made images beside it:
   fws's `hdiutil` runs now take a lock in the user's temporary directory,
-  one at a time, and print what hdiutil says when one fails.
+  one at a time, and print what hdiutil says when one fails. With the
+  lock held, a unit test's `hdiutil create` still found a resource busy
+  just after its last image was detached, as a detach that hdiutil
+  reported can still be finishing: a create that says so is now tried
+  again for a few seconds, from no image, as a busy detach is.
 - The toolbox image printed that it was listening before it bound its
   port, so the live-restore test, which asks the moment the line shows,
   had its first request reset; the port is now bound first.
